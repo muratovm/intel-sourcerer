@@ -1,0 +1,35 @@
+{
+  "_note": "Articles a new guest queue starts with. Fetched once by the server and kept in memory for 6 hours; edit and restart to change them.",
+  "articles": [
+    {
+      "url": "https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/",
+      "title": "What defenders need to know about ARTEX, the agentic AI framework threat actors abuse",
+      "publisher": "Microsoft Threat Intelligence",
+      "published_at": "2026-11-25T12:00:00+00:00"
+    },
+    {
+      "url": "https://unit42.paloaltonetworks.com/autonomous-ai-agent-threat-campaigns/",
+      "title": "Recent Trends and Tactics of Agentic AI Attacks",
+      "publisher": "Palo Alto Networks Unit 42",
+      "published_at": "2026-11-24T12:00:00+00:00"
+    },
+    {
+      "url": "https://research.checkpoint.com/2026/volant-manticore-flying-under-the-radar/",
+      "title": "Volant Manticore: Flying Under the Radar",
+      "publisher": "Check Point Research",
+      "published_at": "2026-11-24T12:00:00+00:00"
+    },
+    {
+      "url": "https://specterops.io/blog/2026/11/25/beyond-branch-protection-understanding-github-attack-paths/",
+      "title": "Beyond Branch Protection: Understanding GitHub Attack Paths",
+      "publisher": "SpecterOps",
+      "published_at": "2026-11-25T12:00:00+00:00"
+    },
+    {
+      "url": "https://www.huntress.com/blog/three-attacks-zero-exploits-microsoft-365",
+      "title": "Three Attacks, Zero Exploits in Microsoft 365",
+      "publisher": "Huntress",
+      "published_at": "2026-11-25T12:00:00+00:00"
+    }
+  ]
+}

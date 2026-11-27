@@ -100,3 +100,53 @@ def test_combined_server_supports_both_modes(tmp_path):
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+def test_guest_suggestions_fetch_once_and_skip_failures(monkeypatch, tmp_path):
+    import json
+
+    import intel_sourcerer.temporary as temporary
+    from intel_sourcerer import guest_routes
+
+    config = tmp_path / "guest-suggestions.json"
+    config.write_text(
+        json.dumps(
+            {
+                "articles": [
+                    {"url": "https://example.com/blocked"},
+                    {
+                        "url": "https://example.com/good",
+                        "title": "Good article",
+                        "publisher": "Example Research",
+                        "published_at": "2026-11-25",
+                    },
+                ]
+            }
+        )
+    )
+    fetched = []
+
+    def fake_load(url, **kwargs):
+        fetched.append(url)
+        if url.endswith("/blocked"):
+            raise httpx.ConnectError("blocked")
+        return {"url": url, "title": "Page", "html": "<article><h1>Page</h1><p>Some threat research words.</p></article>"}
+
+    monkeypatch.setattr(temporary, "load_public_article", fake_load)
+    monkeypatch.setattr(guest_routes, "SUGGESTIONS_PATH", config)
+    monkeypatch.setattr(guest_routes, "_suggestions", {"expires": None, "articles": []})
+
+    body, content_type = guest_routes.guest_page("/guest/suggestions")
+    assert content_type.startswith("application/json")
+    articles = json.loads(body)["articles"]
+    assert [a["url"] for a in articles] == ["https://example.com/good"]
+    assert articles[0]["title"] == "Good article"
+    assert articles[0]["publisher"] == "Example Research"
+    assert "threat research" in articles[0]["markdown"]
+    # The source carries its text, so the guest parser renders it without fetching.
+    parsed = temporary.parse_session_content(
+        json.dumps({"articles": articles}).encode(), "application/json"
+    )["articles"][0]
+    assert "threat research" in parsed["body_html"] and len(fetched) == 2
+    guest_routes.guest_page("/guest/suggestions")
+    assert len(fetched) == 2

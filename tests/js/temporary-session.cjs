@@ -5,13 +5,14 @@ const source = fs.readFileSync('src/intel_sourcerer/ui/workspace/temporary.js', 
 const storage = new Map();
 const payload = {id:'test-session',articles:[{url:'https://example.com/1',notes:'',notes_revision:0,is_read:false},{url:'https://example.com/2',notes:'',notes_revision:0,is_read:false}]};
 let network = 0;
+let suggestions = [];
 let clockTime = Date.now();
 class TestDate extends Date {
   constructor(...args) { super(...(args.length ? args : [clockTime])); }
   static now() { return clockTime; }
 }
 function reader(guest=false) {
-  const window = {fetch:async (resource,options) => { network++; if(resource === '/temporary-session.json') return new Response(JSON.stringify(payload)); assert(['/temporary/parse','/guest/prepare'].includes(resource)); const records=JSON.parse(options.body).articles; return new Response(JSON.stringify({articles:records.map(record=>({body_html:"<p>Some research words</p>",notes:"",notes_format:"plain",notes_revision:0,is_read:false,...record,source:record}))})); }};
+  const window = {fetch:async (resource,options) => { network++; if(resource === '/temporary-session.json') return new Response(JSON.stringify(payload)); if(resource === '/guest/suggestions') return new Response(JSON.stringify({articles:suggestions})); assert(['/temporary/parse','/guest/prepare'].includes(resource)); const records=JSON.parse(options.body).articles; return new Response(JSON.stringify({articles:records.map(record=>({body_html:"<p>Some research words</p>",notes:"",notes_format:"plain",notes_revision:0,is_read:false,...record,source:record}))})); }};
   const context = {Date:TestDate,crypto:{randomUUID:()=> 'empty-guest-session'},window,URL,Response,location:{href:'http://localhost/',origin:'http://localhost',pathname:guest?'/guest/read':'/'},sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},document:{querySelector:()=>({content:"guest"}),addEventListener:()=>{},createElement:()=>({innerHTML:'',get textContent(){return this.innerHTML.replace(/<[^>]*>/g,'')},querySelectorAll:()=>[]})}};
   vm.runInNewContext(source,context);
   return async (path,data) => {const response=await window.fetch(path,data?{body:JSON.stringify(data)}:{});return {status:response.status,data:await response.json()};};
@@ -81,5 +82,16 @@ function reader(guest=false) {
   assert.equal(state.articles.length,0);
   assert.equal(state.queue.items.length,0);
   assert.equal((await api('/api/delete-article',{url:'https://example.com/missing'})).status,400);
-  console.log('Temporary notes, queue navigation, refresh and no-backend checks passed');
+  storage.clear(); // A brand-new guest tab starts with the suggested articles queued.
+  const suggested={url:'https://example.com/suggested',title:'Suggested',markdown:'Suggested words'};
+  suggestions=[{...suggested,body_html:'<p>Suggested words</p>',source:suggested}];
+  const before=network;
+  api=reader(true);
+  state=(await api('/api/state')).data;
+  assert.deepEqual(state.queue.items.map(item=>item.url),[suggested.url]);
+  assert.deepEqual(JSON.parse(storage.get('intel-guest-input')).articles,[suggested]);
+  api=reader(true);
+  assert.equal((await api('/api/state')).data.queue.items.length,1);
+  assert.equal(network-before,3); // Suggestions once, then only a local parse per load.
+  console.log('Temporary notes, queue navigation, refresh and no-backend and suggested-queue checks passed');
 })().catch(error=>{console.error(error);process.exit(1)});

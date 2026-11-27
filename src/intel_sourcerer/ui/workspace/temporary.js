@@ -4,14 +4,24 @@
   const nativeFetch = window.fetch.bind(window);
   let model, storageKey;
   const guest = ['/guest', '/guest/read'].includes(location.pathname);
-  let guestInput = null;
+  let guestInput = null, newGuest = false;
   if (guest) {
     try { guestInput = JSON.parse(sessionStorage.getItem('intel-guest-input')); } catch {}
     if (!guestInput?.id || !Array.isArray(guestInput.articles)) {
       guestInput = {id: crypto.randomUUID(), articles: []};
-      sessionStorage.setItem('intel-guest-input', JSON.stringify(guestInput));
+      newGuest = true;
     }
     document.querySelector('meta[name="user-id"]').content = 'temporary-' + guestInput.id;
+  }
+  // A new guest tab starts with the server's suggested articles in its queue. Only their
+  // sources are kept, and those carry the text, so reloading never refetches the publishers.
+  async function suggestedGuestInput() {
+    try {
+      const response = await nativeFetch('/guest/suggestions');
+      if (response.ok) guestInput.articles = ((await response.json()).articles || []).map(article => article.source || article);
+    } catch {}
+    sessionStorage.setItem('intel-guest-input', JSON.stringify(guestInput));
+    return guestInput;
   }
   let activeID = null;
   if (!guest) {
@@ -25,7 +35,7 @@
     if (!response.ok) throw new Error(result.error || 'Could not parse session articles.');
     return result.articles;
   }
-  const ready = (guest ? Promise.resolve(guestInput) : nativeFetch('/temporary-session.json').then(response => response.json())).then(async supplied => {
+  const ready = (guest ? (newGuest ? suggestedGuestInput() : Promise.resolve(guestInput)) :nativeFetch('/temporary-session.json').then(response => response.json())).then(async supplied => {
     if (!guest && !activeID && typeof sessionStorage.key === 'function') {
       for (let index = 0; index < sessionStorage.length; index++) {
         const key = sessionStorage.key(index);

@@ -1,6 +1,9 @@
 """Public temporary-session routes shared by combined and standalone viewers."""
 
+import json
 import threading
+import time
+from pathlib import Path
 
 import httpx
 
@@ -12,6 +15,54 @@ from .templates import UI_ROOT, load_template
 GUEST_BUDGET = RateLimiter(120, 600)
 GUEST_SLOTS = threading.BoundedSemaphore(3)
 
+# A new guest queue starts with a few curated articles. The server fetches them once and
+# keeps them in memory, so guests don't each trigger fetches from the publishers.
+SUGGESTIONS_PATH = Path("config/guest-suggestions.json")
+SUGGESTIONS_MAX = 10
+SUGGESTIONS_TTL = 6 * 3600
+SUGGESTIONS_RETRY = 600
+_suggestions = {"expires": None, "articles": []}
+_suggestions_lock = threading.Lock()
+
+
+def _load_suggestions():
+    from .temporary import load_public_article, prepare_article
+
+    try:
+        entries = json.loads(SUGGESTIONS_PATH.read_text())["articles"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    articles = []
+    for entry in entries[:SUGGESTIONS_MAX] if isinstance(entries, list) else []:
+        try:
+            loaded = load_public_article(entry["url"])
+            loaded["url"] = entry["url"]
+            first = prepare_article(loaded, len(articles))
+            # Carry the extracted text as the source, so reloading a guest tab re-renders it
+            # locally instead of fetching the publisher again.
+            record = {
+                "url": entry["url"],
+                "title": entry.get("title") or first["title"],
+                "publisher": entry.get("publisher") or "Suggested",
+                "published_at": entry.get("published_at") or first["published_at"],
+                "markdown": first["content_markdown"],
+            }
+            articles.append(prepare_article(record, len(articles))["source"])
+        except (ValueError, KeyError, TypeError, OSError, httpx.HTTPError):
+            continue
+    return articles
+
+
+def guest_suggestions():
+    """Suggested article sources with their text; one request fetches them while the rest wait."""
+    with _suggestions_lock:
+        now = time.monotonic()
+        if _suggestions["expires"] is None or now >= _suggestions["expires"]:
+            articles = _load_suggestions()
+            _suggestions["articles"] = articles
+            _suggestions["expires"] = now + (SUGGESTIONS_TTL if articles else SUGGESTIONS_RETRY)
+        return {"articles": _suggestions["articles"]}
+
 
 def guest_page(path):
     """Return a guest page or asset without accessing account storage."""
@@ -21,6 +72,9 @@ def guest_page(path):
         from .temporary import temporary_page
 
         return temporary_page("guest", guest=True), "text/html; charset=utf-8"
+    if path == "/guest/suggestions":
+        # The charset keeps the combined server from JSON-encoding this string a second time.
+        return json.dumps(guest_suggestions()), "application/json; charset=utf-8"
     if path == "/guest-reader.js":
         from .temporary import temporary_reader_script
 
