@@ -112,3 +112,26 @@ def test_frontier_red_team_skips_keyword_filter():
     assert selection_reason(a,team)
     assert selection_reason(a,SOURCE) is None
     assert selection_reason(replace(a,title='Cyber report'),SOURCE)
+
+
+def test_unplanned_failures_stay_with_their_source_or_article(tmp_path,monkeypatch):
+    import asyncio
+    import intel_sourcerer.importer as importer
+    from intel_sourcerer.feeds import FeedResult
+    sources=[PublisherSource('broken','Broken','https://broken.example','security_vendor','https://broken.example/rss'),PublisherSource('vendor','Vendor','https://example.com','security_vendor','https://example.com/rss')]
+    monkeypatch.setattr(importer,'load_sources',lambda _:sources)
+    post=Article('Vendor','Ransomware campaign targets banks','https://example.com/post','post',datetime(2026,9,10,tzinfo=timezone.utc),None,None,'Ransomware intrusion details')
+    async def fetch(client,feed,cache=None):
+        if feed.name=='Broken':raise RuntimeError('parser fell over')
+        return FeedResult(feed,[post])
+    async def page(client,url):raise AttributeError('page shape changed')
+    monkeypatch.setattr(importer,'fetch_feed',fetch)
+    monkeypatch.setattr(importer,'polite_get',page)
+    report=asyncio.run(importer.import_articles('unused',tmp_path/'all.db',datetime(2026,9,1,tzinfo=timezone.utc),datetime(2026,10,1,tzinfo=timezone.utc)))
+    assert [s['id'] for s in report['sources']]==['broken','vendor']
+    assert 'broken: RuntimeError: parser fell over' in report['errors']
+    assert report['sources'][1]['inserted']==1 and report['sources'][1]['metadata_only']==1
+    db=connect_database(tmp_path/'all.db')
+    assert db.execute('SELECT fetch_error FROM articles WHERE url=?',(post.url,)).fetchone()[0]=='AttributeError: page shape changed'
+    assert db.execute('SELECT COUNT(*) FROM import_runs').fetchone()[0]==1
+    db.close()

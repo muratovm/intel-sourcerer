@@ -29,6 +29,16 @@ RATE_LIMIT_PAUSE = 3600
 MAX_PAUSE = 24 * 3600
 
 
+def error_text(exc: BaseException) -> str:
+    """One readable line for a failed fetch or parse, short enough for the sources report."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"{exc.response.status_code} {exc.response.reason_phrase} from {exc.response.url.host}"
+    if isinstance(exc, (httpx.HTTPError, ValueError)):
+        return str(exc) or type(exc).__name__
+    # Anything else is a bug or a page shape nobody planned for, so name the exception too.
+    return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+
+
 @dataclass(frozen=True)
 class Refusal:
     """A site saying not to ask right now, with how long to leave it alone."""
@@ -264,8 +274,9 @@ async def fetch_feed(
                     result.cache = FeedCache(response.headers.get("etag"), response.headers.get("last-modified"))
                     return result
             await asyncio.sleep(wait)
-    except (httpx.HTTPError, ValueError) as exc:
-        result.error = str(exc)
+    # A feed that fails in any way is this source's problem, never the whole run's.
+    except Exception as exc:
+        result.error = error_text(exc)
     return result
 
 

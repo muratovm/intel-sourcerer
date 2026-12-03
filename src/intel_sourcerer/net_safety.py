@@ -104,6 +104,9 @@ def public_only(client):
         if pool is None or not hasattr(pool, '_network_backend'):
             raise RuntimeError('Cannot guard outgoing connections with this httpx version.')
         pool._network_backend = _PublicOnlyAsync() if isinstance(transport, httpx.AsyncHTTPTransport) else _PublicOnlySync()
+    # CISA's CDN answers 403 to httpx's default "gzip, deflate" and 200 to any other value (Nov 2026).
+    if client.headers.get('accept-encoding') == 'gzip, deflate':
+        client.headers['accept-encoding'] = 'gzip'
     return client
 
 

@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import json
 from math import ceil
 import re
+import traceback
 from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
@@ -18,7 +19,7 @@ import trafilatura
 
 from .content import extract_article
 from .config import DEFAULT_EXCLUDE_KEYWORDS, DEFAULT_INCLUDE_KEYWORDS, load_filters, load_sources
-from .feeds import Article, FeedCache, Refused, fetch_feed, polite_get
+from .feeds import Article, FeedCache, Refused, error_text, fetch_feed, polite_get
 from .storage import connect_database, save_article, save_source
 
 TERMS = re.compile("|".join(re.escape(term) for term in DEFAULT_INCLUDE_KEYWORDS), re.I)
@@ -252,138 +253,154 @@ async def import_articles(config, database, since, until, *, source_id=None):
         # Feeds choose these URLs, so a hostile feed could otherwise point the importer at internal services.
         async with public_only(httpx.AsyncClient(timeout=20,follow_redirects=True,headers={'User-Agent':'IntelSourcerer/0.1'},trust_env=False)) as client:
             for source in sources:
-                save_source(db, source)
-                # Fetching below takes a while, and an open write would block note saves throughout.
-                db.commit()
-                candidates = {}
                 stats = {'id':source.id, 'discovered':0, 'in_window':0, 'selected':0, 'inserted':0, 'full_text':0, 'already_saved':0, 'metadata_only':0, 'excluded':[]}
-                state = fetch_state(db, source.id)
-                now = datetime.now(timezone.utc)
-                if state['paused_until'] and datetime.fromisoformat(state['paused_until']) > now:
-                    wait = (datetime.fromisoformat(state['paused_until']) - now).total_seconds()
-                    report['paused'].append(f"{source.name}: {state['pause_reason']}. {try_again_label(wait)}")
-                    report['sources'].append(stats)
-                    continue
-                refused = None
-                feed = source.as_feed()
-                result = None
-                if feed:
-                    # A 304 only covers what the last full read covered, so a wider window reads the feed again.
-                    covered = state['covered_since'] and datetime.fromisoformat(state['covered_since']) <= since
-                    result = await fetch_feed(client, feed, FeedCache(state['etag'], state['last_modified']) if covered else None)
-                    refused = result.refusal
-                    if result.error and not refused: report['errors'].append(f'{source.id}: {result.error}')
-                    candidates.update({a.url:a for a in result.articles})
-                elif source.id in {'anthropic', 'anthropic-frontier-red-team'}:
-                    indexes = [source.parent_url]
-                    if source.id == 'anthropic':
-                        indexes.append('https://www.anthropic.com/news')
-                    for index in indexes:
+                try:
+                    save_source(db, source)
+                    # Fetching below takes a while, and an open write would block note saves throughout.
+                    db.commit()
+                    candidates = {}
+                    state = fetch_state(db, source.id)
+                    now = datetime.now(timezone.utc)
+                    if state['paused_until'] and datetime.fromisoformat(state['paused_until']) > now:
+                        wait = (datetime.fromisoformat(state['paused_until']) - now).total_seconds()
+                        report['paused'].append(f"{source.name}: {state['pause_reason']}. {try_again_label(wait)}")
+                        report['sources'].append(stats)
+                        continue
+                    refused = None
+                    feed = source.as_feed()
+                    result = None
+                    if feed:
+                        # A 304 only covers what the last full read covered, so a wider window reads the feed again.
+                        covered = state['covered_since'] and datetime.fromisoformat(state['covered_since']) <= since
+                        result = await fetch_feed(client, feed, FeedCache(state['etag'], state['last_modified']) if covered else None)
+                        refused = result.refusal
+                        if result.error and not refused: report['errors'].append(f'{source.id}: {result.error}')
+                        candidates.update({a.url:a for a in result.articles})
+                    elif source.id in {'anthropic', 'anthropic-frontier-red-team'}:
+                        indexes = [source.parent_url]
+                        if source.id == 'anthropic':
+                            indexes.append('https://www.anthropic.com/news')
+                        for index in indexes:
+                            try:
+                                response = await polite_get(client, index)
+                                found = listing_articles(response.text,source,str(response.url))
+                                if not found:report['errors'].append(f'{source.id}: no dated article cards parsed at {index}')
+                                candidates.update({a.url:a for a in found})
+                            except Refused as exc:
+                                refused = exc.refusal
+                                break
+                            except Exception as exc:
+                                report['errors'].append(f'{source.id}: {index}: {error_text(exc)}')
+                    elif not source.listing_urls:
+                        report['errors'].append(f'{source.id}: no listing adapter')
+                    # Category pages reach past the feed's latest few posts. Feed copies win: they can carry the full post.
+                    for index in source.listing_urls if source.enabled and not refused else ():
+                        parser = LISTING_PARSERS.get(urlsplit(index).hostname)
+                        if parser is None:
+                            report['errors'].append(f'{source.id}: no listing adapter for {index}')
+                            continue
                         try:
                             response = await polite_get(client, index)
-                            found = listing_articles(response.text,source,str(response.url))
-                            if not found:report['errors'].append(f'{source.id}: no dated article cards parsed at {index}')
-                            candidates.update({a.url:a for a in found})
+                            found = parser(response.text, source, str(response.url))
+                            if not found: report['errors'].append(f'{source.id}: no dated article cards parsed at {index}')
+                            for article in found:
+                                known = candidates.get(article.url)
+                                # Some feed items carry no description, which leaves the keyword check nothing to read.
+                                if known is None or not known.summary_html:
+                                    candidates[article.url] = replace(known, summary_html=article.summary_html) if known else article
                         except Refused as exc:
                             refused = exc.refusal
                             break
-                        except (httpx.HTTPError, ValueError) as exc:
-                            report['errors'].append(f'{source.id}: {index}: {exc}')
-                elif not source.listing_urls:
-                    report['errors'].append(f'{source.id}: no listing adapter')
-                # Category pages reach past the feed's latest few posts. Feed copies win: they can carry the full post.
-                for index in source.listing_urls if source.enabled and not refused else ():
-                    parser = LISTING_PARSERS.get(urlsplit(index).hostname)
-                    if parser is None:
-                        report['errors'].append(f'{source.id}: no listing adapter for {index}')
-                        continue
-                    try:
-                        response = await polite_get(client, index)
-                        found = parser(response.text, source, str(response.url))
-                        if not found: report['errors'].append(f'{source.id}: no dated article cards parsed at {index}')
-                        for article in found:
-                            known = candidates.get(article.url)
-                            # Some feed items carry no description, which leaves the keyword check nothing to read.
-                            if known is None or not known.summary_html:
-                                candidates[article.url] = replace(known, summary_html=article.summary_html) if known else article
-                    except Refused as exc:
-                        refused = exc.refusal
-                        break
-                    except (httpx.HTTPError, ValueError) as exc:
-                        report['errors'].append(f'{source.id}: {index}: {exc}')
-                stats['discovered'] = len(candidates)
-                selected=[]
-                for article in candidates.values():
-                    if not in_window(article, since, until):
-                        continue
-                    stats['in_window']+=1
-                    reason = selection_reason(article, source, filters=filters)
-                    if reason: selected.append((article,reason))
-                    else:stats['excluded'].append({
-                        'title': article.title,
-                        'url': article.url,
-                        'reason': exclusion_reason(article, filters=filters),
-                        'summary': _article_summary_text(article.summary_html),
-                        'published_at': article.published_at.isoformat() if article.published_at else '',
-                    })
-                # Text already saved isn't fetched again. Failed ones stay out of this set, so they get another try.
-                saved={row[0] for row in db.execute("SELECT url FROM articles WHERE source_id=? AND content_status='full_text' AND content_html IS NOT NULL",(source.id,))}
-                gate=asyncio.Semaphore(4)
-                refusals=[]
-                blocked = datetime.fromisoformat(state['pages_blocked_until']) if state['pages_blocked_until'] else None
-                if blocked and blocked <= now:
-                    save_fetch_state(db, source.id, pages_blocked_until=None)
-                    blocked = None
-                async def from_feed(article,reason,message):
-                    copy=await asyncio.to_thread(feed_text,article)
-                    if not copy:return article,reason,None,message,None,[],None
-                    text,markdown,media,clean_html=copy
-                    return article,reason,text,None,markdown,media,clean_html
-                async def extract(item):
-                    article,reason=item
-                    if article.url in saved:return article,reason,None,None,None,[],None
-                    async with gate:
-                        # While the site's pages answer with a bot check, read the post from the feed instead.
-                        if blocked:return await from_feed(article,reason,"blocked by the site's bot check")
-                        # One refusal speaks for the site, so the rest of the batch leaves it alone.
-                        if refusals:return await from_feed(article,reason,refusals[0].message)
+                        except Exception as exc:
+                            report['errors'].append(f'{source.id}: {index}: {error_text(exc)}')
+                    stats['discovered'] = len(candidates)
+                    selected=[]
+                    for article in candidates.values():
+                        if not in_window(article, since, until):
+                            continue
+                        stats['in_window']+=1
+                        reason = selection_reason(article, source, filters=filters)
+                        if reason: selected.append((article,reason))
+                        else:stats['excluded'].append({
+                            'title': article.title,
+                            'url': article.url,
+                            'reason': exclusion_reason(article, filters=filters),
+                            'summary': _article_summary_text(article.summary_html),
+                            'published_at': article.published_at.isoformat() if article.published_at else '',
+                        })
+                    # Text already saved isn't fetched again. Failed ones stay out of this set, so they get another try.
+                    saved={row[0] for row in db.execute("SELECT url FROM articles WHERE source_id=? AND content_status='full_text' AND content_html IS NOT NULL",(source.id,))}
+                    gate=asyncio.Semaphore(4)
+                    refusals=[]
+                    blocked = datetime.fromisoformat(state['pages_blocked_until']) if state['pages_blocked_until'] else None
+                    if blocked and blocked <= now:
+                        save_fetch_state(db, source.id, pages_blocked_until=None)
+                        blocked = None
+                    async def from_feed(article,reason,message):
+                        copy=await asyncio.to_thread(feed_text,article)
+                        if not copy:return article,reason,None,message,None,[],None
+                        text,markdown,media,clean_html=copy
+                        return article,reason,text,None,markdown,media,clean_html
+                    async def extract(item):
+                        # An article failing in an unplanned way keeps its title and link and doesn't sink the batch.
                         try:
-                            response=await polite_get(client,article.url)
-                            content=await asyncio.to_thread(trafilatura.extract,response.text,include_comments=False,include_tables=True)
-                            if not content:return article,reason,None,'No readable article text extracted',None,[],None
-                            clean_html,markdown,media=await asyncio.to_thread(extract_article,response.text,str(response.url))
-                            return article,reason,content,None,markdown,media,clean_html
-                        except Refused as exc:
-                            refusals.append(exc.refusal)
-                            return await from_feed(article,reason,exc.refusal.message)
-                        except (httpx.HTTPError, ValueError) as exc:
-                            return article,reason,None,str(exc),None,[],None
-                extracted=await asyncio.gather(*(extract(i) for i in selected))
-                if refusals:
-                    save_fetch_state(db, source.id, pages_blocked_until=(now + timedelta(seconds=refusals[0].pause_seconds)).isoformat())
-                    # The feed itself still answers. When it supplied every blocked post, nothing is lost,
-                    # so the source isn't paused and the next run still reads the feed.
-                    if not any(error for _,_,_,error,*_ in extracted):refusals.clear()
-                refused=refused or next(iter(refusals),None)
-                for article,reason,content,error,markdown,media,clean_html in extracted:
-                    stats['selected']+=1
-                    stats['inserted']+=save_article(db,source.id,article,content=content,error=error,reason=reason,discovered_at=started,markdown=markdown,media=media,html=clean_html)
-                    stats['already_saved' if article.url in saved else 'full_text' if content else 'metadata_only']+=1
-                if refused:
-                    paused_until=datetime.now(timezone.utc)+timedelta(seconds=refused.pause_seconds)
-                    save_fetch_state(db,source.id,paused_until=paused_until.isoformat(),pause_reason=refused.message)
-                    report['errors'].append(f'{source.name}: {refused.message}. {try_again_label(refused.pause_seconds)}')
-                elif result and not result.error:
-                    failed=any(error for _,_,_,error,*_ in extracted)
-                    if result.not_modified:
+                            return await extract_one(item)
+                        except Exception as exc:
+                            article,reason=item
+                            return article,reason,None,error_text(exc),None,[],None
+                    async def extract_one(item):
+                        article,reason=item
+                        if article.url in saved:return article,reason,None,None,None,[],None
+                        async with gate:
+                            # While the site's pages answer with a bot check, read the post from the feed instead.
+                            if blocked:return await from_feed(article,reason,"blocked by the site's bot check")
+                            # One refusal speaks for the site, so the rest of the batch leaves it alone.
+                            if refusals:return await from_feed(article,reason,refusals[0].message)
+                            try:
+                                response=await polite_get(client,article.url)
+                                content=await asyncio.to_thread(trafilatura.extract,response.text,include_comments=False,include_tables=True)
+                                if not content:return article,reason,None,'No readable article text extracted',None,[],None
+                                clean_html,markdown,media=await asyncio.to_thread(extract_article,response.text,str(response.url))
+                                return article,reason,content,None,markdown,media,clean_html
+                            except Refused as exc:
+                                refusals.append(exc.refusal)
+                                return await from_feed(article,reason,exc.refusal.message)
+                            except (httpx.HTTPError, ValueError) as exc:
+                                return article,reason,None,error_text(exc),None,[],None
+                    extracted=await asyncio.gather(*(extract(i) for i in selected))
+                    if refusals:
+                        save_fetch_state(db, source.id, pages_blocked_until=(now + timedelta(seconds=refusals[0].pause_seconds)).isoformat())
+                        # The feed itself still answers. When it supplied every blocked post, nothing is lost,
+                        # so the source isn't paused and the next run still reads the feed.
+                        if not any(error for _,_,_,error,*_ in extracted):refusals.clear()
+                    refused=refused or next(iter(refusals),None)
+                    for article,reason,content,error,markdown,media,clean_html in extracted:
+                        stats['selected']+=1
+                        stats['inserted']+=save_article(db,source.id,article,content=content,error=error,reason=reason,discovered_at=started,markdown=markdown,media=media,html=clean_html)
+                        stats['already_saved' if article.url in saved else 'full_text' if content else 'metadata_only']+=1
+                    if refused:
+                        paused_until=datetime.now(timezone.utc)+timedelta(seconds=refused.pause_seconds)
+                        save_fetch_state(db,source.id,paused_until=paused_until.isoformat(),pause_reason=refused.message)
+                        report['errors'].append(f'{source.name}: {refused.message}. {try_again_label(refused.pause_seconds)}')
+                    elif result and not result.error:
+                        failed=any(error for _,_,_,error,*_ in extracted)
+                        if result.not_modified:
+                            save_fetch_state(db,source.id,paused_until=None,pause_reason=None)
+                        else:
+                            # Forgetting the validators after a failure means the next run sees those articles again.
+                            save_fetch_state(db,source.id,etag=None if failed else result.cache.etag,last_modified=None if failed else result.cache.last_modified,covered_since=None if failed else since.isoformat(),paused_until=None,pause_reason=None)
+                    elif not result:
                         save_fetch_state(db,source.id,paused_until=None,pause_reason=None)
-                    else:
-                        # Forgetting the validators after a failure means the next run sees those articles again.
-                        save_fetch_state(db,source.id,etag=None if failed else result.cache.etag,last_modified=None if failed else result.cache.last_modified,covered_since=None if failed else since.isoformat(),paused_until=None,pause_reason=None)
-                elif not result:
-                    save_fetch_state(db,source.id,paused_until=None,pause_reason=None)
-                report['sources'].append(stats)
-                db.commit()
+                    report['sources'].append(stats)
+                    db.commit()
+                except Exception as exc:
+                    # One source breaking in an unplanned way is reported, and the remaining sources still run.
+                    traceback.print_exc()
+                    db.rollback()
+                    report['errors'].append(f'{source.id}: {error_text(exc)}')
+                    stats['inserted'] = 0
+                    if not any(item is stats for item in report['sources']):
+                        report['sources'].append(stats)
         db.execute('INSERT INTO import_runs(started_at,since,until,report_json) VALUES (?,?,?,?)', (started,since.isoformat(),until.isoformat(),json.dumps(report)))
         db.commit()
         return report

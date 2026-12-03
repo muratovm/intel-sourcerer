@@ -119,3 +119,12 @@ def test_concurrency_bound_and_failure_isolation():
     assert peak == 2
     assert all(result.articles for result in results[:-1])
     assert results[-1].error
+
+
+def test_error_text_is_one_readable_line():
+    import httpx
+    from intel_sourcerer.feeds import error_text
+    request=httpx.Request('GET','https://www.cisa.gov/feed.xml')
+    denied=httpx.HTTPStatusError('long text',request=request,response=httpx.Response(403,request=request))
+    assert error_text(denied)=='403 Forbidden from www.cisa.gov'
+    assert error_text(KeyError('title'))=="KeyError: 'title'"
