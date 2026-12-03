@@ -395,7 +395,7 @@ def _row_tags(names):
 
 def _pir_chip(result):
     pir = result.pir
-    tip = f"{pir.id} · P{pir.priority}: {pir.question}\n{result.evidence()}"
+    tip = f"{pir.id} · {pir.name} · P{pir.priority}: {pir.question}\n{result.evidence()}"
     return f'<span class="lib-pir lib-pir-p{pir.priority}" title="{escape(tip, quote=True)}">{escape(pir.id)}</span>'
 
 
@@ -441,10 +441,10 @@ def fts_match_urls(db, query):
         return None
 
 
-def render_library(db, query="", notes_only=False, selected="", csrf_token="", tag="", storage=None, kind="", progress=False, page=1, page_size=DEFAULT_PAGE_SIZE, unread_only=False, source="", topic="", days="", origin=""):
+def render_library(db, query="", notes_only=False, selected="", csrf_token="", tag="", storage=None, kind="", progress=False, page=1, page_size=DEFAULT_PAGE_SIZE, unread_only=False, source="", topic="", days="", origin="", pir=""):
     rows = library_rows(db, selected=selected, include_body_text=bool(query))
     fts_urls = fts_match_urls(db, query) if query else None
-    return render_library_rows(rows, query, notes_only, selected, csrf_token, tag, storage, kind, progress, page=page, page_size=page_size, fts_urls=fts_urls, unread_only=unread_only, source=source, topic=topic, days=days, origin=origin)
+    return render_library_rows(rows, query, notes_only, selected, csrf_token, tag, storage, kind, progress, page=page, page_size=page_size, fts_urls=fts_urls, unread_only=unread_only, source=source, topic=topic, days=days, origin=origin, pir=pir)
 
 
 def _folder_bytes(folder):
@@ -545,10 +545,17 @@ TIMEFRAME_OPTIONS = (
 )
 
 
-def render_library_rows(rows, query="", notes_only=False, selected="", csrf_token="", tag="", storage=None, kind="", progress=False, page=1, page_size=DEFAULT_PAGE_SIZE, fts_urls=None, unread_only=False, source="", topic="", days="", origin=""):
+def render_library_rows(rows, query="", notes_only=False, selected="", csrf_token="", tag="", storage=None, kind="", progress=False, page=1, page_size=DEFAULT_PAGE_SIZE, fts_urls=None, unread_only=False, source="", topic="", days="", origin="", pir=""):
     """Render a library from backend JSON without opening a database."""
     from datetime import timedelta, timezone
+    from .pir import active_pirs, match_article
     from .sessions import clean_notes
+
+    pirs = active_pirs()
+    pirs_by_id = {p.id: p for p in pirs}
+    pir = pir if pir == "any" or pir in pirs_by_id else ""
+    pir_results = {}
+    pir_counts = {}
 
     progress = progress and not notes_only
     unread_only = unread_only and not notes_only and not progress
@@ -587,6 +594,12 @@ def render_library_rows(rows, query="", notes_only=False, selected="", csrf_toke
         noted = bool(notes_plain.replace("\u200b", "").strip())
         parsed_tags[url] = tags
         parsed_topics[url] = row_topics
+        results = match_article(pirs, row["title"], row.get("summary_html") or "") if pirs else []
+        pir_results[url] = results
+        for result in results:
+            pir_counts[result.pir.id] = pir_counts.get(result.pir.id, 0) + 1
+        if results:
+            pir_counts["any"] = pir_counts.get("any", 0) + 1
         parsed_quotes[url] = quotes
         parsed_notes[url] = notes_plain
         for tp in row_topics:
@@ -615,6 +628,8 @@ def render_library_rows(rows, query="", notes_only=False, selected="", csrf_toke
         if days_cutoff and (row.get("published_at") or "") < days_cutoff:
             continue
         if origin and (row.get("source_type") == "manual") != (origin == "manual"):
+            continue
+        if pir and not (pir_results[url] if pir == "any" else any(r.pir.id == pir for r in pir_results[url])):
             continue
         if unread_only and row.get("is_read"):
             continue
@@ -659,22 +674,20 @@ def render_library_rows(rows, query="", notes_only=False, selected="", csrf_toke
             base["days"] = str(days_int)
         if origin:
             base["origin"] = origin
+        if pir:
+            base["pir"] = pir
         if current_page > 1 and "page" not in kwargs:
             base["page"] = str(current_page)
         params = dict(base, **kwargs)
-        for opt_key in ("unread", "source", "topic", "days", "origin"):
+        for opt_key in ("unread", "source", "topic", "days", "origin", "pir"):
             if params.get(opt_key) in {"", "0", 0, None}:
                 params.pop(opt_key, None)
         if params.get("page") in {"1", 1, "", None}:
             params.pop("page", None)
         return escape("/library?" + urlencode(params), quote=True)
 
-    from .pir import active_pirs, match_article
-
-    pirs = active_pirs()
-
     def pir_matches(row):
-        return match_article(pirs, row["title"], row.get("summary_html") or "") if pirs else []
+        return pir_results.get(row["url"], [])
 
     row_template = Template(load_template("library/article-row.html"))
     read_badge_html = load_template("library/read-badge.html")
@@ -838,7 +851,27 @@ def render_library_rows(rows, query="", notes_only=False, selected="", csrf_toke
         if origin_counts["manual"] or origin
         else ""
     )
+    pir_options = [("any", "Any PIR")] + [(p.id, f"{p.id} · {p.name}") for p in sorted(pirs, key=lambda p: (p.priority, p.id))]
+    pir_links = "".join(
+        f'<a class="lib-tag-option{" active" if value == pir else ""}" '
+        f'{"aria-current=true " if value == pir else ""}'
+        f'title="{escape(pirs_by_id[value].question, quote=True) if value in pirs_by_id else "Matches at least one PIR"}" '
+        f'href="{link(pir="" if value == pir else value, page="1")}">{escape(label)} <span>{pir_counts.get(value, 0)}</span></a>'
+        for value, label in pir_options
+    )
+    pir_label = "Any PIR" if pir == "any" else f"{pir} · {pirs_by_id[pir].name}" if pir else ""
+    pir_clear = f'<a class="lib-tag-clear" aria-label="Clear PIR filter" href="{link(pir="", page="1")}">×</a>' if pir else ""
+    pir_filter = (
+        f'<details class="lib-filter-menu"><summary>{"PIR: " + escape(pir_label) if pir else "PIR"}</summary>'
+        f'<div class="lib-tag-list">{pir_links}</div></details>{pir_clear}'
+        if pirs
+        else ""
+    )
     active_filter_chips = []
+    if pir:
+        active_filter_chips.append(
+            f'<span class="lib-active-chip">PIR: {escape(pir_label)} <a aria-label="Clear PIR filter" href="{link(pir="", page="1")}">×</a></span>'
+        )
     if origin:
         active_filter_chips.append(
             f'<span class="lib-active-chip">Added {ORIGIN_LABELS[origin].casefold()} <a aria-label="Clear added-by filter" href="{link(origin="", page="1")}">×</a></span>'
@@ -891,6 +924,8 @@ def render_library_rows(rows, query="", notes_only=False, selected="", csrf_toke
         days_filter=days_filter,
         origin=origin,
         origin_filter=origin_filter,
+        pir=escape(pir, quote=True),
+        pir_filter=pir_filter,
         filters_label=escape(filters_label),
         filters_active_class=filters_active_class,
         active_chips=active_chips_html,

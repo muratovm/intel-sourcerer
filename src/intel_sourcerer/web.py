@@ -692,6 +692,7 @@ def create_server(
                                 topic=params.get("topic", [""])[0],
                                 days=params.get("days", [""])[0],
                                 origin=params.get("origin", [""])[0],
+                                pir=params.get("pir", [""])[0],
                             ),
                             "text/html; charset=utf-8",
                         )

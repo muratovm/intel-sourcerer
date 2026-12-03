@@ -151,3 +151,36 @@ def test_missing_or_broken_pir_config_means_no_pirs(tmp_path, monkeypatch):
     broken.write_text("[[pir]]\nid = 'x'\n")
     monkeypatch.setenv("INTEL_PIR_CONFIG", str(broken))
     assert active_pirs() == []
+
+
+def _row(url, title):
+    return {
+        "url": url, "source_id": "s", "title": title, "published_at": "2026-11-01T00:00:00+00:00",
+        "author": None, "content_text": "", "preview_text": "", "summary_html": "", "content_status": "full_text",
+        "discovered_at": "2026-11-01", "content_format": "article", "media_json": "[]", "word_count": 100, "is_read": 0,
+        "notes": "", "notes_format": "html", "notes_updated_at": None, "notes_revision": 0, "triage": None,
+        "content_html": "", "content_markdown": "", "has_transcript": 0, "publisher": "Pub", "source_type": "security_vendor",
+        "highlights_json": "[]", "tags_json": "[]", "topics_json": "[]", "position_fraction": None, "position_updated_at": None,
+    }
+
+
+def test_library_filters_by_pir(tmp_path, monkeypatch):
+    from intel_sourcerer.library import render_library_rows
+
+    config = tmp_path / "pir.toml"
+    config.write_text('[[pir]]\nid = "A"\nname = "Ransom"\nquestion = "q"\n[pir.require]\nt = ["ransom*"]\n'
+                      '[[pir]]\nid = "B"\nquestion = "q"\n[pir.require]\nt = ["phishing"]\n')
+    monkeypatch.setenv("INTEL_PIR_CONFIG", str(config))
+    rows = [_row("https://e.com/1", "Ransomware wave"), _row("https://e.com/2", "Phishing kit"), _row("https://e.com/3", "Quarterly earnings")]
+
+    def titles(html):
+        return [t for t in ("Ransomware wave", "Phishing kit", "Quarterly earnings") if f"<h2>{t}</h2>" in html]
+
+    assert titles(render_library_rows(rows, pir="A")) == ["Ransomware wave"]
+    assert titles(render_library_rows(rows, pir="any")) == ["Ransomware wave", "Phishing kit"]
+    unfiltered = render_library_rows(rows, pir="nope")
+    assert len(titles(unfiltered)) == 3
+    assert "A · Ransom <span>1</span>" in unfiltered and "Any PIR <span>2</span>" in unfiltered
+    filtered = render_library_rows(rows, pir="A")
+    assert 'class="lib-active-chip">PIR: A · Ransom' in filtered
+    assert "pir=A" in filtered  # links and pages keep the filter

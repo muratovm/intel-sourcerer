@@ -11,6 +11,7 @@
 #
 # boost   = optional terms that rank a match higher; never required
 # exclude = title terms that veto this PIR (e.g. webinars, award news)
+# name: short label for menus and chips (defaults to the id).
 # priority: 1 is highest. enabled = false keeps a PIR without running it.
 # title_only = true ignores the summary, for PIRs built from common words.
 #
@@ -20,6 +21,7 @@ schema_version = 1
 
 [[pir]]
 id = "PIR-1"
+name = "AI lab progress"
 question = "How are frontier AI labs' models changing in cyber capability, and what safeguards and misuse findings come with them?"
 priority = 1
 enabled = true
@@ -32,6 +34,7 @@ progress = ["capabilit*", "system card", "evaluation*", "evals", "uplift", "benc
 
 [[pir]]
 id = "PIR-2"
+name = "AI agent threats"
 question = "How are threat actors using AI agents and agentic tooling in real operations, and how are agents themselves being attacked?"
 priority = 1
 enabled = true
@@ -43,6 +46,7 @@ threat = ["threat*", "attack*", "adversar*", "malicious", "malware", "abuse*", "
 
 [[pir]]
 id = "PIR-3"
+name = "Intrusion analysis"
 question = "What do in-depth intrusion analyses show about how sophisticated actors get in, persist, and move?"
 priority = 1
 enabled = true
@@ -54,6 +58,7 @@ technique = ["initial access", "persistence", "lateral movement", "privilege esc
 
 [[pir]]
 id = "PIR-4"
+name = "Exploited vulnerabilities"
 question = "Which critical vulnerabilities are being weaponised, and how quickly does exploitation follow disclosure?"
 priority = 2
 enabled = true
@@ -65,6 +70,7 @@ exploitation = ["exploited", "exploitation", "exploit*", "in the wild", "zero-da
 
 [[pir]]
 id = "PIR-5"
+name = "AI for CTI"
 question = "How well can LLMs and agents do CTI work: ATT&CK mapping, entity extraction, detection writing, reporting?"
 priority = 2
 enabled = true
@@ -76,6 +82,7 @@ cti = ["threat intelligence", "cti", "attack technique*", "technique classificat
 
 [[pir]]
 id = "PIR-6"
+name = "Supply chain"
 question = "Where are software and AI supply chains being compromised: extensions, packages, models, CI/CD?"
 priority = 2
 enabled = true
@@ -87,6 +94,7 @@ compromise = ["malicious", "backdoor*", "poison*", "compromis*", "trojan*", "typ
 
 [[pir]]
 id = "PIR-7"
+name = "CTI tradecraft"
 question = "How are CTI and detection teams improving their tradecraft: requirements, prioritisation, attribution, hunting, detection engineering?"
 priority = 3
 enabled = true

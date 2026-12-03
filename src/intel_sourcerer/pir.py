@@ -29,6 +29,7 @@ class Pir:
     id: str
     question: str
     priority: int
+    name: str
     require: dict[str, tuple[Term, ...]]
     boost: tuple[Term, ...] = ()
     exclude: tuple[Term, ...] = ()
@@ -124,6 +125,7 @@ def parse_pirs(data):
             id=pir_id,
             question=question,
             priority=priority,
+            name=str(entry.get("name", "")).strip() or pir_id,
             require={group: _terms(values, f"{pir_id} require.{group}") for group, values in require.items()},
             boost=_terms(entry["boost"], f"{pir_id} boost") if entry.get("boost") else (),
             exclude=_terms(entry["exclude"], f"{pir_id} exclude") if entry.get("exclude") else (),
@@ -181,9 +183,14 @@ def _first_hit(terms, fields, used=()):
     return None
 
 
-def evaluate(pir, title, summary=""):
+def article_fields(title, summary=""):
+    """Normalise an article once so several PIRs can be checked without re-parsing its summary."""
+    return (("title", " ".join((title or "").split())), ("summary", summary_text(summary)))
+
+
+def evaluate(pir, title, summary="", *, fields=None):
     """Check one PIR against an article; the result records hits, missing groups and any veto."""
-    fields = (("title", " ".join((title or "").split())), ("summary", summary_text(summary)))
+    fields = fields or article_fields(title, summary)
     if pir.title_only:
         fields = fields[:1]
     excluded_by = _first_hit(pir.exclude, fields[:1])
@@ -202,7 +209,8 @@ def evaluate(pir, title, summary=""):
 
 def match_article(pirs, title, summary=""):
     """Matched PIRs for an article, highest priority first, then strongest evidence."""
-    results = [evaluate(pir, title, summary) for pir in pirs if pir.enabled]
+    fields = article_fields(title, summary)
+    results = [evaluate(pir, title, fields=fields) for pir in pirs if pir.enabled]
     return sorted((r for r in results if r.matched), key=lambda r: (r.pir.priority, -r.score, r.pir.id))
 
 

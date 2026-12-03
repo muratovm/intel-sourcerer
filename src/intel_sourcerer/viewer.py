@@ -350,6 +350,7 @@ def create_viewer(backend_url, service_key, port=8765, host="127.0.0.1"):
                     topic=params.get("topic", [""])[0],
                     days=params.get("days", [""])[0],
                     origin=params.get("origin", [""])[0],
+                    pir=params.get("pir", [""])[0],
                 )
             elif path == "/indicators":
                 from .indicators import indicator_options, render_indicators_page
