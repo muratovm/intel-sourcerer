@@ -393,6 +393,31 @@ def _row_tags(names):
     return f'<span class="lib-row-tags">{shown}{more}</span>' if names else '<span class="lib-row-tags" hidden></span>'
 
 
+def _pir_chip(result):
+    pir = result.pir
+    tip = f"{pir.id} · P{pir.priority}: {pir.question}\n{result.evidence()}"
+    return f'<span class="lib-pir lib-pir-p{pir.priority}" title="{escape(tip, quote=True)}">{escape(pir.id)}</span>'
+
+
+def _row_pirs(results):
+    """Top two PIR matches as chips; hover shows the question and the terms that matched."""
+    if not results:
+        return ""
+    more = f'<span class="lib-pir-more">+{len(results) - 2}</span>' if len(results) > 2 else ""
+    return f'<span class="lib-row-pirs">{"".join(_pir_chip(r) for r in results[:2])}{more}</span>'
+
+
+def _detail_pirs(results):
+    if not results:
+        return ""
+    items = "".join(
+        f'<li>{_pir_chip(r)}<span class="lib-pir-question">{escape(r.pir.question)}</span>'
+        f'<span class="lib-pir-why">{escape(r.evidence())}</span></li>'
+        for r in results
+    )
+    return f'<section class="lib-pir-matches" aria-label="Priority intelligence requirements"><h3>Matches PIR</h3><ul>{items}</ul></section>'
+
+
 DEFAULT_PAGE_SIZE = 100
 
 
@@ -644,6 +669,13 @@ def render_library_rows(rows, query="", notes_only=False, selected="", csrf_toke
             params.pop("page", None)
         return escape("/library?" + urlencode(params), quote=True)
 
+    from .pir import active_pirs, match_article
+
+    pirs = active_pirs()
+
+    def pir_matches(row):
+        return match_article(pirs, row["title"], row.get("summary_html") or "") if pirs else []
+
     row_template = Template(load_template("library/article-row.html"))
     read_badge_html = load_template("library/read-badge.html")
     noted_badge_html = load_template("library/noted-badge.html")
@@ -677,7 +709,7 @@ def render_library_rows(rows, query="", notes_only=False, selected="", csrf_toke
                 format_class=label.lower(),
                 published_date=escape(short_date(row["published_at"])),
                 badges=badges,
-                tags=_row_tags(parsed_tags[row["url"]]),
+                tags=_row_pirs(pir_matches(row)) + _row_tags(parsed_tags[row["url"]]),
             )
         )
     detail = render_template("library/empty.html")
@@ -723,6 +755,7 @@ def render_library_rows(rows, query="", notes_only=False, selected="", csrf_toke
             preview=article_preview(active),
             notes=notes,
             details=resource_details(active),
+            pirs=_detail_pirs(pir_matches(active)),
         )
     all_link = link(notes="0", progress="0", unread="0", page="1")
     unread_link = link(notes="0", progress="0", unread="1", page="1")

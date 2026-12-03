@@ -13,6 +13,7 @@ intel-sourcerer-backend = "intel_sourcerer.backend:main"
 intel-sourcerer-viewer = "intel_sourcerer.viewer:main"
 intel-sourcerer-reader = "intel_sourcerer.temporary:main"
 intel-sourcerer-reparse = "intel_sourcerer.reparse:main"
+intel-sourcerer-pir = "intel_sourcerer.pir:main"
 
 [dependency-groups]
 dev = ["pytest>=8,<10"]

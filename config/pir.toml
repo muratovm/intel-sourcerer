@@ -1,0 +1,97 @@
+# Priority intelligence requirements (PIRs).
+# Each PIR is a question an article can help answer. An article matches a PIR
+# when its title or feed summary contains at least one term from EVERY group
+# under [pir.require]. Group names are free-form; they appear in match reasons.
+#
+# Term syntax (case-insensitive):
+#   "bank"          whole word, plural allowed: bank, banks (not "embankment")
+#   "ransom*"       prefix: ransom, ransomware, ransomed
+#   "credit union"  phrases match with any whitespace between words
+#   're:ta\d{3,4}'  raw regex for name families (single quotes keep backslashes)
+#
+# boost   = optional terms that rank a match higher; never required
+# exclude = title terms that veto this PIR (e.g. webinars, award news)
+# priority: 1 is highest. enabled = false keeps a PIR without running it.
+# title_only = true ignores the summary, for PIRs built from common words.
+#
+# Drafted 2026-12-03 from Michael's sources, Keep triage, and topics
+# (TTP Mapping, PHP2Shell, Detection Engineering, SANS CTI Summit).
+schema_version = 1
+
+[[pir]]
+id = "PIR-1"
+question = "How are frontier AI labs' models changing in cyber capability, and what safeguards and misuse findings come with them?"
+priority = 1
+enabled = true
+boost = ["system card", "preparedness", "frontier", "uplift"]
+exclude = ["devday", "named a leader", "now available in"]
+
+[pir.require]
+lab = ["frontier model*", "frontier ai", "ai model*", "language model*", "llm*", "gpt-*", "claude", "gemini", "openai", "anthropic", "deepmind", "deepseek", "glm-*", "qwen", "grok", "metr"]
+progress = ["capabilit*", "system card", "evaluation*", "evals", "uplift", "benchmark*", "safeguard*", "preparedness", "misuse", "distillation", "red team*", "vulnerability discovery", "research task*"]
+
+[[pir]]
+id = "PIR-2"
+question = "How are threat actors using AI agents and agentic tooling in real operations, and how are agents themselves being attacked?"
+priority = 1
+enabled = true
+boost = ["in the wild", "threat actor*", "state-sponsored", "campaign*", "exfiltrat*"]
+
+[pir.require]
+agentic = ["agent", "agentic", "ai agent*", "mcp", "model context protocol", "claude code", "codex", "copilot*", "coding assistant*", "ai-powered", "ai-driven", "ai-enabled", "autonomous"]
+threat = ["threat*", "attack*", "adversar*", "malicious", "malware", "abuse*", "misuse", "offensive", "hack*", "exploit*", "backdoor*", "prompt injection", "hijack*", "weaponi*"]
+
+[[pir]]
+id = "PIR-3"
+question = "What do in-depth intrusion analyses show about how sophisticated actors get in, persist, and move?"
+priority = 1
+enabled = true
+boost = ["apt", "state-sponsored", "previously undocumented", "novel", "tradecraft"]
+
+[pir.require]
+analysis = ['re:(?:apt|ta|unc|fin|temp\.?)\d{1,4}', 're:storm-\d{3,4}', "threat actor*", "intrusion*", "campaign*", "investigat*", "analysis", "deep dive", "tradecraft", "case study", "inside", "tracking", "operation", "unpack*", "dissect*"]
+technique = ["initial access", "persistence", "lateral movement", "privilege escalation", "post-exploitation", "c2", "command and control", "backdoor*", "implant*", "loader*", "rootkit*", "lolbin*", "living off the land", "ad cs", "esc1", "esc8", "active directory", "kerberos", "credential*", "identity", "exploit*", "zero-day", "rce", "vsphere", "esxi", "stealth", "evasion", "phishing kit*", "phishing-as-a-service"]
+
+[[pir]]
+id = "PIR-4"
+question = "Which critical vulnerabilities are being weaponised, and how quickly does exploitation follow disclosure?"
+priority = 2
+enabled = true
+boost = ["kev", "mass exploitation", "unauthenticated", "proof of concept", "poc"]
+
+[pir.require]
+vulnerability = ["cve-*", "vulnerabilit*", "rce", "remote code execution", "auth bypass", "authentication bypass", "deserialization", "memory corruption"]
+exploitation = ["exploited", "exploitation", "exploit*", "in the wild", "zero-day", "0-day", "n-day", "weaponi*", "proof of concept", "critical"]
+
+[[pir]]
+id = "PIR-5"
+question = "How well can LLMs and agents do CTI work: ATT&CK mapping, entity extraction, detection writing, reporting?"
+priority = 2
+enabled = true
+boost = ["benchmark*", "dataset*", "evaluat*"]
+
+[pir.require]
+ai = ["llm*", "large language model*", "ai", "genai", "generative", "agent*", "gpt-*", "retrieval-augmented", "rag"]
+cti = ["threat intelligence", "cti", "attack technique*", "technique classification", "att&ck", "mitre", "ttp*", "technique mapping", "stix", "detection rule*", "sigma", "soc", "socs"]
+
+[[pir]]
+id = "PIR-6"
+question = "Where are software and AI supply chains being compromised: extensions, packages, models, CI/CD?"
+priority = 2
+enabled = true
+boost = ["developer*", "ai", "credential*"]
+
+[pir.require]
+supply = ["supply chain", "extension*", "package*", "npm", "pypi", "dependenc*", "plugin*", "ci/cd", "pipeline*", "lora", "weights", "hugging face", "vs code", "vscode", "ide"]
+compromise = ["malicious", "backdoor*", "poison*", "compromis*", "trojan*", "typosquat*", "hijack*", "malware", "stealer*", "infostealer*"]
+
+[[pir]]
+id = "PIR-7"
+question = "How are CTI and detection teams improving their tradecraft: requirements, prioritisation, attribution, hunting, detection engineering?"
+priority = 3
+enabled = true
+title_only = true  # these words are too common in summaries to mean much there
+boost = ["pir*", "diamond model", "admiralty"]
+
+[pir.require]
+tradecraft = ["intelligence requirement*", "requirements", "pir", "pirs", "diamond model", "threat actor alias*", "campaign intel*", "cti that matters", "prioriti*", "attribution", "admiralty", "intelligence quality", "forecast*", "structured analytic", "detection engineering", "threat hunt*", "hunting", "detection rule*", "lolbin*", "operationaliz*", "operationalis*"]

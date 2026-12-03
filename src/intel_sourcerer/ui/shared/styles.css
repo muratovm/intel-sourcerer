@@ -10953,3 +10953,75 @@ html[data-eclipse="1"]::view-transition-new(root) {
     animation: none !important;
   }
 }
+
+/* PIR chips: outlined so they read apart from filled topic tags; colour follows priority. */
+.lib-meta>.lib-row-pirs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px 4px;
+}
+
+.lib-meta>.lib-row-pirs::before {
+  content: none;
+}
+
+.lib-pir {
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.lib-pir-p1 {
+  color: var(--hex-8a3a0a);
+}
+
+.lib-pir-p2 {
+  color: var(--hex-17479e);
+}
+
+.lib-pir-more {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.lib-pir-matches {
+  margin: 0 0 14px;
+}
+
+.lib-pir-matches h3 {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.lib-pir-matches ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lib-pir-matches li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 8px;
+  align-items: baseline;
+  font-size: 14px;
+}
+
+.lib-pir-why {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 12px;
+}
