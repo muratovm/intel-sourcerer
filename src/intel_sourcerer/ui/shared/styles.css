@@ -11596,3 +11596,8 @@ html[data-eclipse="1"]::view-transition-new(root) {
 .lib-import-dialog .lib-dialog-actions {
   margin-top: 20px;
 }
+
+/* Home: the queue sits between the activity strip and the research section, with room on both sides. */
+.home-gym>.gym-continue {
+  margin-top: 24px;
+}
