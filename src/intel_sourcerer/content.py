@@ -11,14 +11,17 @@ import bleach
 
 
 MEDIA_PLACEHOLDERS = {'image placeholder:', 'video placeholder:', 'audio placeholder:', 'embedded media placeholder:'}
-UNINFORMATIVE_DESCRIPTIONS = {'no description supplied', 'article header image', 'refer to caption', 'embedded artifact', 'embedded video', 'embedded media', 'image'}
+UNINFORMATIVE_DESCRIPTIONS = {'no description supplied', 'article header image', 'refer to caption', 'embedded artifact', 'embedded video', 'embedded media', 'image', 'youtube video player', 'video thumbnail', 'enlarged image', 'video player'}
 FIGURE_CAPTION = re.compile(r'(?:(?:figure|fig\.?|table|exhibit|chart|diagram|screenshot|image)\s+\d+[a-z]?\s*[.:—–-]|source\s*:)', re.I)
 
 
 # Publishers whose article sits in a plain container beside site menus, so <main> holds both.
 ARTICLE_ROOTS = {'www.crowdstrike.com': '.container-wp--main-content-blog'}
 # A site-wide share image says nothing about the article, e.g. CrowdStrike's WebShareDefaultImage.
-DEFAULT_SHARE_IMAGE = re.compile(r'default', re.I)
+DEFAULT_SHARE_IMAGE = re.compile(r'default|(^|[-_])logo([-_.]|$)', re.I)
+# Author photos and icons that sit in bylines and cards, never figures.
+PORTRAIT_IMAGE = re.compile(r'avatar|gravatar|profile[-_]?(pic|photo|image)|headshot', re.I)
+MAX_ICON_SIZE = 48
 
 
 FORMAT_LABELS = {'article': 'HTML', 'newsletter': 'HTML', 'paper': 'PDF', 'video': 'Video', 'audio': 'Audio', 'slides': 'Slides', 'social': 'Social', 'repository': 'GitHub'}
@@ -50,6 +53,54 @@ def safe_url(value, base):
     return url if value and parts and parts.scheme in {'http','https'} else None
 
 
+# Screen-reader text on external links, which reads as clutter once the link styling is gone.
+NEW_WINDOW_NOTE = re.compile(r'^\s*\(?opens in a new (window|tab)\)?\s*$', re.I)
+TEXT_BLOCKS = ['p', 'li', 'pre', 'h2', 'h3', 'h4', 'td', 'blockquote']
+# A root holding less than this share of the page's writing is the wrong element, e.g. a <main> in the footer.
+MIN_ROOT_SHARE = 0.25
+# The replacement is the smallest element that still holds this much of it.
+TEXT_ROOT_SHARE = 0.7
+
+
+def _text_root(soup, root):
+    """Keep root unless the page's writing is mostly elsewhere; then take the element that holds it."""
+    body = soup.body or soup
+    leaves = [tag for tag in body.find_all(TEXT_BLOCKS) if not tag.find(TEXT_BLOCKS)]
+    total = sum(len(tag.get_text(strip=True)) for tag in leaves)
+    if total < 1500:
+        return root
+    held = {}
+    for tag in leaves:
+        size = len(tag.get_text(strip=True))
+        for parent in tag.parents:
+            held[id(parent)] = held.get(id(parent), 0) + size
+    if held.get(id(root), 0) >= total * MIN_ROOT_SHARE:
+        return root
+    # Elements holding most of the text form one chain; the last in document order is the deepest.
+    best = body
+    for tag in body.find_all(True):
+        if held.get(id(tag), 0) >= total * TEXT_ROOT_SHARE:
+            best = tag
+    return best
+
+
+# WordPress theme art (page backgrounds, banners) is site chrome, never article media.
+THEME_IMAGE = re.compile(r'/wp-content/themes/', re.I)
+
+
+def _media_key(link):
+    """One key for every size and format of the same picture."""
+    parts = split_url(link)
+    path = re.sub(r'/size/w\d+(?:h\d+)?/', '/', parts.path)
+    path = re.sub(r'(?:-\d+x\d+|@\dx)?\.(?:png|jpe?g|webp|gif|avif)$', '', path, flags=re.I)
+    return (parts.netloc.lower(), path.lower())
+
+
+def _icon_sized(image):
+    sizes = [image.get('width'), image.get('height')]
+    return any(str(size).isdigit() and int(size) <= MAX_ICON_SIZE for size in sizes)
+
+
 def prepare_article(html, url, math_node):
     """Isolate the article and swap media for placeholders, ready for either output."""
     soup = BeautifulSoup(html, 'html.parser')
@@ -61,6 +112,7 @@ def prepare_article(html, url, math_node):
         root = main
     else:
         root = max(articles, key=lambda a: len(a.get_text())) if articles else main or soup.body or soup
+    root = _text_root(soup, root)
     parts = split_url(url)
     selector = ARTICLE_ROOTS.get(parts.hostname if parts else None)
     if selector and soup.select_one(selector) is not None:
@@ -88,7 +140,7 @@ def prepare_article(html, url, math_node):
     if alt_meta and alt_meta.get('content'):
         header_alt = alt_meta['content']
     # Ignore navigation and executable/document metadata, retaining actual article structure.
-    for tag in root.select('script, style, nav, footer, noscript, form, button, template'):
+    for tag in root.select('script, style, nav, footer, noscript, form, button, template, dialog, [role="dialog"], [aria-modal="true"], select, label:has(select)'):
         tag.decompose()
     strip_named_furniture(root)
     # Publisher recommendation cards are not part of the saved article.
@@ -101,7 +153,7 @@ def prepare_article(html, url, math_node):
         if cutoff:
             tag.decompose()
     for text in list(root.find_all(string=True)):
-        if text.strip() in {'Loading…','Loading...'}:
+        if text.strip() in {'Loading…','Loading...'} or NEW_WINDOW_NOTE.match(text):
             text.extract()
     if header_image:
         existing = []
@@ -138,6 +190,16 @@ def prepare_article(html, url, math_node):
             child = tag.find('source')
             source = child.get('src') if child else None
         link = safe_url(source, url)
+        if link and (PORTRAIT_IMAGE.search(split_url(link).path) or THEME_IMAGE.search(split_url(link).path)) or _icon_sized(target) or PORTRAIT_IMAGE.search(' '.join(target.get('class') or [])):
+            tag.decompose()
+            continue
+        # Lightboxes and responsive copies repeat an image already placed; keep the first.
+        if link and any(_media_key(item['url']) == _media_key(link) for item in media if item['url']):
+            anchor = tag.find_parent('a')
+            tag.decompose()
+            if anchor and not anchor.get_text(strip=True) and not anchor.find(True):
+                anchor.decompose()
+            continue
         record = dict(position=len(media)+1, kind=kind, description=label, url=link)
         media.append(record)
         placeholder = soup.new_tag('blockquote')
@@ -278,6 +340,19 @@ def sanitize_article_html(html):
 
 
 def clean_article_html(root):
+    # Some sites break code and IOC lists with <br> inside <pre>; keep them as real lines.
+    for br in root.select('pre br'):
+        br.replace_with('\n')
+    # Code viewers lay each line out as <div><span>12</span><div>code</div></div>.
+    for pre in root.find_all('pre'):
+        lines = [div for div in pre.find_all('div', recursive=False)]
+        if len(lines) < 2:
+            continue
+        for line in lines:
+            first = line.find(True, recursive=False)
+            if first is not None and first.name == 'span' and first.get_text(strip=True).isdigit():
+                first.decompose()
+            line.replace_with(line.get_text() + '\n')
     # Stripping layout tags would run sibling blocks of text together.
     for tag in root.find_all(['div','section','aside','header','main','details','summary','figcaption','address','article']):
         if tag is not root and tag.get_text(strip=True) and not tag.find(BLOCK_TAGS):
@@ -295,11 +370,18 @@ def clean_article_html(root):
             paragraph.append(node.extract())
         else:
             paragraph = None
-    for tag in soup.find_all('p'):
-        if not tag.get_text(strip=True) and not tag.find(True):
-            tag.decompose()
+    drop_empty_paragraphs(soup)
     strip_boilerplate(soup)
+    # Removing furniture can empty the paragraph it sat in.
+    drop_empty_paragraphs(soup)
     return str(soup)
+
+
+def drop_empty_paragraphs(soup):
+    """Spacer paragraphs hold nothing visible, maybe an empty span or a non-breaking space."""
+    for tag in soup.find_all('p'):
+        if not tag.get_text(strip=True) and not tag.find(['br', 'img', 'a', 'figure', 'video', 'iframe']):
+            tag.decompose()
 
 
 def render_article_soup(html):
@@ -383,18 +465,27 @@ def _is_media_placeholder(node):
     return bool(label) and label.get_text().strip().lower() in MEDIA_PLACEHOLDERS
 
 
-def drop_above_title(soup):
+def _looks_like_title(heading, title):
+    words = lambda text: set(re.findall(r'\w+', text.casefold()))
+    a, b = words(heading.get_text(' ')), words(title)
+    return bool(a and b) and len(a & b) >= 0.5 * min(len(a), len(b))
+
+
+def drop_above_title(soup, title=None):
     """Remove the page title and the kicker above it, which the reader shows itself.
 
     A hero image often sits above the title, so media placeholders there stay.
+    Some sites use h1 for section headings; when the first h1 is not the
+    article's title, nothing is dropped and every h1 becomes a section heading.
     """
-    title = soup.find('h1')
-    if not title:
-        return
-    for node in list(title.previous_siblings):
-        if not _is_media_placeholder(node):
-            node.extract()
-    title.decompose()
+    heading = soup.find('h1')
+    if heading and (title is None or _looks_like_title(heading, title)):
+        for node in list(heading.previous_siblings):
+            if not _is_media_placeholder(node):
+                node.extract()
+        heading.decompose()
+    for other in soup.find_all('h1'):
+        other.name = 'h2'
 
 
 def arrange_media(soup, title='', base=''):
@@ -414,6 +505,15 @@ def arrange_media(soup, title='', base=''):
         useful = media_description_is_useful(description, title)
         figure = soup.new_tag('figure', attrs={'class': 'article-figure'})
         following = block.find_next_sibling()
+        same_text = lambda tag: tag is not None and ' '.join(tag.get_text(' ', strip=True).split()).casefold() == description.casefold()
+        if following is not None and following.name == 'p' and same_text(following):
+            # The page's own caption repeats the alt text this figure already shows.
+            nxt = following.find_next_sibling()
+            following.decompose()
+            following = nxt
+        before = block.find_previous_sibling()
+        if before is not None and before.name in {'h2', 'h3', 'h4', 'h5', 'h6'} and same_text(before):
+            useful = False
         caption = None
         if following is not None and following.name == 'p' and FIGURE_CAPTION.match(following.get_text(strip=True)) and len(following.get_text()) <= 400:
             caption = soup.new_tag('figcaption')
@@ -438,6 +538,7 @@ def arrange_media(soup, title='', base=''):
             fallback.append(original)
             figure.append(fallback)
         block.replace_with(figure)
+    drop_empty_paragraphs(soup)
     return soup
 
 

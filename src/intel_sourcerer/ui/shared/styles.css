@@ -6215,6 +6215,54 @@ ul.checklist>li[data-checked="true"] {
   font-weight: 700;
 }
 
+.parse-quality-totals {
+  margin-top: -4px;
+}
+
+.parse-quality-scroll {
+  overflow-x: auto;
+  margin: 4px 0 10px;
+}
+
+.parse-quality-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.parse-quality-table th,
+.parse-quality-table td {
+  padding: 5px 10px 5px 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.parse-quality-table thead th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.parse-quality-table tbody th {
+  font-weight: 600;
+}
+
+.parse-quality-table td,
+.parse-quality-table thead th:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.parse-quality-detail {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: normal;
+}
+
 .account-kv {
   display: grid;
   grid-template-columns: max-content 1fr;

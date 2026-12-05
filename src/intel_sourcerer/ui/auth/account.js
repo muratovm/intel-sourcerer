@@ -115,3 +115,14 @@ if (clearCacheBtn) {
     }
   });
 }
+
+// Parsing quality takes a couple of seconds to work out the first time, so it loads after the page.
+const parseQuality = document.getElementById("account-parse-quality");
+if (parseQuality) {
+  fetch("/api/parse-quality", { credentials: "same-origin" })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((data) => {
+      if (data && data.html) parseQuality.outerHTML = data.html;
+    })
+    .catch(() => {});
+}

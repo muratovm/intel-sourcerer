@@ -195,6 +195,10 @@ def handle_api_get(db, database, config, path, query, *, is_admin, read_state_ar
         if not db.execute("SELECT 1 FROM articles WHERE url=?", (url,)).fetchone():
             return {"error": "Article not found"}, 404
         return related_reports(db, url), 200
+    if path == "/api/parse-quality":
+        from .parse_quality import parse_quality, render_parse_quality
+
+        return {"html": render_parse_quality(parse_quality(db))}, 200
     if path == "/api/resolve-article":
         # A /read/<id> link, or an old ?open=<url> link, mapped to the saved article it names.
         identifier = params.get("id", [""])[0]
@@ -225,7 +229,7 @@ def handle_api_get(db, database, config, path, query, *, is_admin, read_state_ar
                 "html.parser",
             )
         )
-        drop_above_title(soup)
+        drop_above_title(soup, row["title"])
         arrange_media(soup, row["title"], row["url"])
         body_html = str(soup)
         from urllib.parse import urlencode
