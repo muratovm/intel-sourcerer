@@ -214,11 +214,12 @@ def _banner_image(row):
     return ""
 
 
-def article_preview(row):
+def article_preview(row, below_banner=""):
+    """Preview block; below_banner (trusted HTML, e.g. PIR matches) sits between the banner and the text."""
     label, excerpt = _preview_excerpt(row)
     banner = _banner_image(row)
     if not excerpt and not banner:
-        return ""
+        return below_banner
     heading = label or "Preview"
     img_html = (
         f'<img class="lib-preview-banner" src="{escape(banner, quote=True)}" '
@@ -230,7 +231,7 @@ def article_preview(row):
     return (
         '<div class="lib-article-preview">'
         f'<p class="lib-preview-label">{escape(heading)}</p>'
-        f"{img_html}{text_html}"
+        f"{img_html}{below_banner}{text_html}"
         "</div>"
     )
 
@@ -765,10 +766,9 @@ def render_library_rows(rows, query="", notes_only=False, selected="", csrf_toke
             exported_stix=exported_stix,
             exported_nav=exported_nav,
             url=escape(active["url"], quote=True),
-            preview=article_preview(active),
+            preview=article_preview(active, _detail_pirs(pir_matches(active))),
             notes=notes,
             details=resource_details(active),
-            pirs=_detail_pirs(pir_matches(active)),
         )
     all_link = link(notes="0", progress="0", unread="0", page="1")
     unread_link = link(notes="0", progress="0", unread="1", page="1")

@@ -152,7 +152,7 @@ def test_library_detail_shows_clean_article_preview(tmp_path):
     assert 'class="lib-article-preview"' in page
     assert 'https://example.com/banner-q3.jpg' in page
     assert 'https://example.com/logo.svg' not in page
-    assert page.index('id="lib-topic-editor"') < page.index('class="lib-article-preview"') < page.index('class="lib-note-content"')
+    assert page.index('class="lib-article-preview"') < page.index('id="lib-topic-editor"') < page.index('class="lib-note-content"')
     assert 'Ransomware activity reached record levels this quarter' in page
     assert 'Overview' not in page.split('lib-article-preview')[1].split('</div>')[0]
 
