@@ -68,12 +68,13 @@ confirmDelete.addEventListener("click", async () => {
 });
 const drop = document.getElementById("library-drop"),
   addForm = document.getElementById("library-add-form"),
-  addButton = document.getElementById("library-add"),
+  libraryAddButton = document.getElementById("library-add"),
   articleURL = document.getElementById("library-url"),
-  feedback = document.getElementById("library-feedback");
+  libraryFeedback = document.getElementById("library-feedback"),
+  feedback = libraryFeedback;
 let importing = false;
 const isPlaylist = (url) => /^https?:\/\/(www\.|m\.)?youtube\.com\/playlist\?/i.test(url.trim());
-async function addLinks(text) {
+async function addLinks(text, { feedback = libraryFeedback, addButton = libraryAddButton } = {}) {
   if (importing) return;
   const urls = [
     ...new Set((/^(?:file:\/\/|\/|~\/)/i.test(text.trim()) ? text.trim().split(/\r?\n/).filter(Boolean) : text.split(/\s+/).filter((url) => /^https?:\/\//i.test(url)))),
@@ -151,11 +152,54 @@ drop.addEventListener("drop", (event) => {
   );
 });
 
+// Phones have no add box or drag and drop, so the + button in the filter row opens an import popup
+// that runs the same link and file imports.
+(() => {
+  const importDialog = document.getElementById("import-dialog");
+  const openButton = document.querySelector(".lib-import-open");
+  if (!importDialog || !openButton) return;
+  const form = document.getElementById("import-form"),
+    input = document.getElementById("import-url"),
+    paste = document.getElementById("import-paste"),
+    files = document.getElementById("import-files"),
+    ui = { feedback: document.getElementById("import-feedback"), addButton: document.getElementById("import-add") };
+  if (!navigator.clipboard?.readText) paste.hidden = true;
+  openButton.addEventListener("click", () => {
+    ui.feedback.hidden = true;
+    importDialog.showModal();
+  });
+  document.getElementById("import-cancel").addEventListener("click", () => importDialog.close());
+  importDialog.addEventListener("cancel", (event) => {
+    if (importing || ui.addButton.disabled) event.preventDefault();
+  });
+  // Tapping the dimmed area outside the popup closes it.
+  importDialog.addEventListener("click", (event) => {
+    if (event.target === importDialog && !importing && !ui.addButton.disabled) importDialog.close();
+  });
+  paste.addEventListener("click", async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (text) input.value = input.value.trim() ? input.value.trim() + "\n" + text : text;
+    } catch {
+      ui.feedback.hidden = false;
+      ui.feedback.textContent = "Couldn't read the clipboard. Long-press the field and paste instead.";
+    }
+    input.focus();
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    addLinks(input.value, ui);
+  });
+  files.addEventListener("change", () => {
+    if (files.files.length) addFiles(Array.from(files.files), ui);
+    files.value = "";
+  });
+})();
+
 // Finder drops provide file bytes, rather than a usable local filesystem path.
-async function addFiles(files) {
+async function addFiles(files, { feedback = libraryFeedback, addButton = libraryAddButton } = {}) {
   addButton.disabled = true;
   const cast = window.intelMagic?.casting(addButton);
-  const feedback = document.getElementById("library-feedback");
   feedback.hidden = false;
   let lastURL = null;
   try {
@@ -263,11 +307,6 @@ if (selectedArticle && selectedArticle.getBoundingClientRect().bottom > articleL
   articleList.scrollTop +=
     selectedArticle.getBoundingClientRect().top - articleList.getBoundingClientRect().top - stickyHead - 4;
 }
-// On narrow screens the details sit below the list, so tapping an article jumps down to them.
-if (matchMedia("(max-width: 899px)").matches)
-  document.querySelectorAll(".lib-item").forEach((item) => {
-    item.hash = "lib-details";
-  });
 
 // --- Single Server-Backed Reading Queue (shared live with Home & Reader via /api/queue) ---
 const MAX_QUEUE_ITEMS = 10;
@@ -573,8 +612,68 @@ detailPanel?.querySelectorAll("img.lib-preview-banner").forEach((img) => {
   if (img.complete && img.naturalWidth === 0) img.hidden = true;
 });
 let detailRequest = 0;
+
+// Phones: no details column. Tapping an article opens its preview in a centered popup;
+// the close button, the backdrop, Esc and Back all close it.
+const phoneLibrary = matchMedia("(max-width: 859px)");
+const detailSection = document.getElementById("lib-details");
+const previewBackdrop = document.createElement("div");
+previewBackdrop.className = "lib-preview-backdrop";
+document.querySelector(".library-page")?.append(previewBackdrop);
+const previewClose = document.createElement("div");
+previewClose.className = "lib-preview-close";
+previewClose.innerHTML = '<button type="button" aria-label="Close preview" title="Close">×</button>';
+detailSection?.prepend(previewClose);
+let previewPushed = false;
+let previewOpener = null;
+const previewOpen = () => document.documentElement.hasAttribute("data-lib-preview");
+function openPreview() {
+  if (previewOpen()) return;
+  previewOpener = document.activeElement;
+  document.documentElement.setAttribute("data-lib-preview", "");
+  detailSection?.setAttribute("role", "dialog");
+  detailSection?.setAttribute("aria-modal", "true");
+  previewClose.querySelector("button").focus({ preventScroll: true });
+}
+function closePreview({ viaHistory = false } = {}) {
+  if (!previewOpen()) return;
+  if (!viaHistory && previewPushed) {
+    // Pop the entry the tap pushed; popstate comes back here with viaHistory.
+    history.back();
+    return;
+  }
+  document.documentElement.removeAttribute("data-lib-preview");
+  detailSection?.removeAttribute("role");
+  detailSection?.removeAttribute("aria-modal");
+  if (!viaHistory) {
+    const url = new URL(location.href);
+    url.searchParams.delete("selected");
+    history.replaceState(null, "", url.pathname + url.search);
+  }
+  previewOpener?.focus?.({ preventScroll: true });
+}
+previewClose.addEventListener("click", () => closePreview());
+previewBackdrop.addEventListener("click", () => closePreview());
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && previewOpen() && !document.querySelector("dialog[open]")) {
+    event.preventDefault();
+    closePreview();
+  }
+});
+phoneLibrary.addEventListener("change", (event) => {
+  if (!event.matches && previewOpen()) {
+    previewPushed = false;
+    closePreview({ viaHistory: true });
+  }
+});
+// A shared or reloaded link to an article opens straight into its preview.
+if (phoneLibrary.matches && new URLSearchParams(location.search).has("selected")) openPreview();
 async function showArticleDetail(href, { push = true } = {}) {
   const request = ++detailRequest;
+  if (phoneLibrary.matches) {
+    if (push && !previewOpen()) previewPushed = true;
+    openPreview();
+  }
   const target = new URL(href, location.href);
   detailPanel?.setAttribute("aria-busy", "true");
   try {
@@ -594,12 +693,16 @@ async function showArticleDetail(href, { push = true } = {}) {
       if (on) link?.setAttribute("aria-current", "true");
       else link?.removeAttribute("aria-current");
     });
-    if (push) history.pushState({ libraryDetail: true }, "", target.pathname + target.search);
+    if (push) {
+      // On phones, re-tapping inside an open preview replaces its history entry so Back still closes it.
+      if (phoneLibrary.matches && previewOpen() && !previewPushed)
+        history.replaceState({ libraryDetail: true }, "", target.pathname + target.search);
+      else history.pushState({ libraryDetail: true }, "", target.pathname + target.search);
+    }
     mountDetailTopics();
     // The queue panel highlights the article that's open, so redraw it too.
     renderLibraryQueue();
-    if (matchMedia("(max-width: 899px)").matches)
-      document.getElementById("lib-details")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (phoneLibrary.matches) document.getElementById("lib-details").scrollTop = 0;
     else detailPanel.scrollTop = 0;
   } catch {
     // Fall back to the old behaviour rather than leave the panel stale.
@@ -615,6 +718,48 @@ document.addEventListener("click", (event) => {
   showArticleDetail(link.href);
 });
 window.addEventListener("popstate", () => {
+  if (phoneLibrary.matches && previewOpen()) {
+    previewPushed = false;
+    closePreview({ viaHistory: true });
+    return;
+  }
   if (new URLSearchParams(location.search).has("selected")) showArticleDetail(location.href, { push: false });
   else location.reload();
 });
+
+// Full screen: hide the header, add bar, search and filters so the split view fills the window.
+// app.js applies the saved choice before first paint; this keeps it in sync and handles F and Esc.
+(() => {
+  const root = document.documentElement;
+  const KEY = "intel-library-full";
+  const sync = () => {
+    const on = root.hasAttribute("data-library-full");
+    document.querySelectorAll(".lib-full-toggle").forEach((btn) => btn.setAttribute("aria-pressed", String(on)));
+  };
+  const set = (on) => {
+    root.toggleAttribute("data-library-full", on);
+    try {
+      if (on) localStorage.setItem(KEY, "1");
+      else localStorage.removeItem(KEY);
+    } catch {}
+    sync();
+  };
+  document.querySelectorAll("[data-library-full-toggle]").forEach((btn) =>
+    btn.addEventListener("click", () => set(!root.hasAttribute("data-library-full"))),
+  );
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+    const target = event.target;
+    if (target.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false]), dialog[open]")) return;
+    if (event.key === "f" || event.key === "F") {
+      event.preventDefault();
+      set(!root.hasAttribute("data-library-full"));
+    } else if (event.key === "Escape" && root.hasAttribute("data-library-full")) {
+      set(false);
+    }
+  });
+  window.addEventListener("storage", (event) => {
+    if (event.key === KEY) root.toggleAttribute("data-library-full", event.newValue === "1"), sync();
+  });
+  sync();
+})();

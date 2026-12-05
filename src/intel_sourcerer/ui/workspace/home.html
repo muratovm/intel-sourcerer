@@ -17,6 +17,28 @@
           </section>
           <p id="gym-refresh-status" class="muted gym-status" role="status" hidden></p>
 
+          <div id="gym-continue" class="gym-continue" hidden>
+            <div class="gym-continue-top">
+              <div>
+                <p id="gym-continue-eyebrow" class="eyebrow">YOUR READING QUEUE</p>
+                <h3 id="gym-continue-title"></h3>
+                <p id="gym-continue-meta" class="muted"></p>
+                <div id="gym-queue-progress" class="gym-queue-progress" role="img"></div>
+              </div>
+              <div class="gym-continue-actions">
+                <button id="gym-clear-queue" type="button">Clear</button>
+                <a href="/library?panel=queue" class="gym-edit-queue-link">Edit in Library</a>
+                <button id="gym-continue-btn" type="button" class="primary">Resume →</button>
+              </div>
+            </div>
+            <button id="gym-queue-toggle" class="gym-queue-toggle" type="button" aria-expanded="false" aria-controls="gym-queue-list">
+              <span class="gym-queue-toggle-label">Show the articles in this queue</span>
+              <span class="gym-queue-toggle-hint"></span>
+              <span class="gym-queue-chevron" aria-hidden="true">▾</span>
+            </button>
+            <ol id="gym-queue-list" class="gym-queue-list" hidden></ol>
+          </div>
+
           <section class="gym-landscape" aria-label="Current threat research focus">
             <div class="gym-section-head">
               <h2>What threat research is focusing on</h2>
@@ -31,28 +53,6 @@
 
           <div class="gym-workspace">
             <section class="gym-exercises" aria-label="Choose what to read">
-              <div id="gym-continue" class="gym-continue" hidden>
-                <div class="gym-continue-top">
-                  <div>
-                    <p id="gym-continue-eyebrow" class="eyebrow">YOUR READING QUEUE</p>
-                    <h3 id="gym-continue-title"></h3>
-                    <p id="gym-continue-meta" class="muted"></p>
-                    <div id="gym-queue-progress" class="gym-queue-progress" role="img"></div>
-                  </div>
-                  <div class="gym-continue-actions">
-                    <button id="gym-clear-queue" type="button">Clear</button>
-                    <a href="/library?panel=queue" class="gym-edit-queue-link">Edit in Library</a>
-                    <button id="gym-continue-btn" type="button" class="primary">Resume →</button>
-                  </div>
-                </div>
-                <button id="gym-queue-toggle" class="gym-queue-toggle" type="button" aria-expanded="false" aria-controls="gym-queue-list">
-                  <span class="gym-queue-toggle-label">Show the articles in this queue</span>
-                  <span class="gym-queue-toggle-hint"></span>
-                  <span class="gym-queue-chevron" aria-hidden="true">▾</span>
-                </button>
-                <ol id="gym-queue-list" class="gym-queue-list" hidden></ol>
-              </div>
-
               <div class="gym-exercise-head">
                 <h2>Pick what to read</h2>
                 <div class="gym-effort-tabs" role="group" aria-label="Filter by reading time">

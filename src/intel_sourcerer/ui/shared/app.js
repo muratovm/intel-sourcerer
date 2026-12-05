@@ -25,9 +25,60 @@
     syncButtons();
   }
   apply();
+  // Library full screen hides everything above the split view; set before paint so the header never flashes.
+  try {
+    if (location.pathname === "/library" && localStorage.getItem("intel-library-full") === "1" && matchMedia("(min-width: 860px)").matches)
+      document.documentElement.dataset.libraryFull = "";
+  } catch {}
+  // The wide-screen sidebar remembers being collapsed; set before paint so it never jumps.
+  const SIDEBAR_KEY = "intel-sidebar";
+  try {
+    if (localStorage.getItem(SIDEBAR_KEY) === "collapsed") document.documentElement.dataset.sidebar = "collapsed";
+  } catch {}
+  function syncSidebarButtons() {
+    const collapsed = document.documentElement.dataset.sidebar === "collapsed";
+    document.querySelectorAll("[data-sidebar-toggle]").forEach((btn) => {
+      btn.textContent = collapsed ? "»" : "«";
+      btn.setAttribute("aria-expanded", String(!collapsed));
+      btn.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
+      btn.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+    });
+  }
+  function setSidebar(collapsed) {
+    if (collapsed) document.documentElement.dataset.sidebar = "collapsed";
+    else delete document.documentElement.dataset.sidebar;
+    try {
+      if (collapsed) localStorage.setItem(SIDEBAR_KEY, "collapsed");
+      else localStorage.removeItem(SIDEBAR_KEY);
+    } catch {}
+    syncSidebarButtons();
+  }
+  document.addEventListener("click", (event) => {
+    if (event.target.closest("[data-sidebar-toggle]")) setSidebar(document.documentElement.dataset.sidebar !== "collapsed");
+  });
+  document.addEventListener("DOMContentLoaded", () => {
+    syncSidebarButtons();
+    // On phones the page links scroll sideways; keep the current page's link in view.
+    // Stats and Account are added after the server marks the current page, so mark them here.
+    if (!document.querySelector(".builder-links .active")) {
+      const here = [...document.querySelectorAll(".builder-links a")].find((link) => link.pathname === location.pathname);
+      if (here) {
+        here.classList.add("active");
+        here.setAttribute("aria-current", "page");
+      }
+    }
+    const active = document.querySelector(".builder-links .active");
+    const row = active?.parentElement;
+    if (row && row.scrollWidth > row.clientWidth) row.scrollLeft = Math.max(0, active.offsetLeft - row.clientWidth / 2);
+  });
   dark.addEventListener("change", apply);
   window.addEventListener("storage", (event) => {
     if (event.key === "intel-theme") apply();
+    if (event.key === SIDEBAR_KEY) {
+      if (event.newValue === "collapsed") document.documentElement.dataset.sidebar = "collapsed";
+      else delete document.documentElement.dataset.sidebar;
+      syncSidebarButtons();
+    }
   });
   document.addEventListener("DOMContentLoaded", () => {
     syncButtons();

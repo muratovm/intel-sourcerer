@@ -6934,18 +6934,43 @@ h3.stat-title+.stat-bars {
   min-width: 0;
 }
 
-/* Side by side, the list runs as far down as the details: it fills the window, or more when the details run past a short one. */
-@media (min-width: 960px) {
+/* Side by side, the page fits the window: the list ends at the window's bottom edge and
+   the list and the details each scroll on their own, so neither leaves a gap below the other. */
+@media (min-width: 860px) {
+  :root:not([data-library-full]) .library-page {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  :root:not([data-library-full]) .library-page>:not(.lib-workspace) {
+    flex: 0 0 auto;
+  }
+
+  :root:not([data-library-full]) .library-page>.lib-workspace {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    min-height: 0;
+    padding-bottom: 0;
+  }
+
   .lib-list-col {
-    align-self: stretch;
     position: relative;
-    min-height: calc(100vh - 232px);
+    min-height: 0;
   }
 
   .lib-list-col>.lib-list {
     position: absolute;
     inset: 0;
     max-height: none;
+  }
+
+  :root:not([data-library-full]) .lib-detail {
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: 24px;
   }
 }
 
@@ -7048,7 +7073,7 @@ h3.stat-title+.stat-bars {
   flex-wrap: wrap;
   gap: 12px 24px;
   margin: 0 0 12px;
-  padding: 12px 0;
+  padding: 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
@@ -9453,15 +9478,16 @@ h3.stat-title+.stat-bars {
   }
 
   .ind-c-value {
-    width: 48%;
+    width: 46%;
   }
 
+  /* Flags wrap onto lines of their own, so the Reports heading gets room to show in full. */
   .ind-c-flags {
-    width: 28%;
+    width: 22%;
   }
 
   .ind-c-num {
-    width: 16%;
+    width: 20%;
   }
 
   .ind-c-date {
@@ -10995,6 +11021,11 @@ html[data-eclipse="1"]::view-transition-new(root) {
   margin: 0 0 14px;
 }
 
+/* Inside the preview, between the banner and the excerpt. */
+.lib-article-preview .lib-pir-matches {
+  margin: 12px 0 14px;
+}
+
 .lib-pir-matches h3 {
   margin: 0 0 6px;
   color: var(--muted);
@@ -11024,4 +11055,544 @@ html[data-eclipse="1"]::view-transition-new(root) {
   grid-column: 2;
   color: var(--muted);
   font-size: 12px;
+}
+
+/* Library full screen: everything above the split view is hidden and the split view fills the window. */
+.lib-full-toggle {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.lib-full-toggle:hover {
+  color: var(--ink);
+}
+
+.lib-full-bar {
+  display: none;
+}
+
+:root[data-library-full] .library-page>.builder-header,
+:root[data-library-full] .lib-title-row,
+:root[data-library-full] #library-feedback,
+:root[data-library-full] .lib-toolbar,
+:root[data-library-full] .lib-active-chips {
+  display: none;
+}
+
+:root[data-library-full] .library-page {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+:root[data-library-full] .lib-workspace {
+  padding-bottom: 0;
+}
+
+/* Below the split view, in the page flow, so it never covers or pushes down the article. */
+:root[data-library-full] .lib-full-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding-block: 0;
+}
+
+:root[data-library-full] .lib-full-exit {
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface, var(--hex-ffffff));
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+:root[data-library-full] .lib-full-exit:hover,
+:root[data-library-full] .lib-full-exit:focus-visible {
+  color: var(--ink);
+  opacity: 1;
+}
+
+/* Side by side, each column scrolls on its own inside the window. */
+@media (min-width: 960px) {
+  :root[data-library-full] .lib-workspace {
+    flex-wrap: nowrap;
+    align-items: stretch;
+    /* Window minus the exit bar below (28px). */
+    height: calc(100vh - 28px);
+  }
+
+  :root[data-library-full] .lib-list-col {
+    min-height: 0;
+  }
+
+  :root[data-library-full] .lib-detail {
+    overflow-y: auto;
+  }
+}
+
+/* Scrollbars: a thin, quiet thumb in the muted ink on a clear track; colours follow the light/dark theme. */
+:root {
+  --scroll-thumb: color-mix(in srgb, var(--muted) 35%, transparent);
+  --scroll-thumb-hover: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+/* Browsers without scrollbar-color (older Safari) get the same look through the WebKit pseudo-elements. */
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--scroll-thumb) padding-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scroll-thumb-hover);
+  }
+}
+
+/* Wide screens: the main header becomes a left sidebar, so pages keep their full height for reading.
+   Phones keep the top header, where a sidebar would cost more width than it saves height. */
+@media (min-width: 1000px) {
+  :root:not([data-library-full]) body:has(main:not([hidden]) .builder-header) {
+    padding-left: var(--sidebar-width, 184px);
+    transition: padding-left .15s ease;
+  }
+
+  .builder-header,
+  .library-page .builder-header,
+  .sources-page>.builder-header,
+  .queue-builder .builder-header {
+    position: fixed;
+    z-index: 40;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 18px;
+    width: var(--sidebar-width, 184px);
+    max-width: none;
+    margin: 0;
+    padding: 18px 12px 16px;
+    border-right: 1px solid var(--rule);
+    border-bottom: 0;
+    background: var(--hex-ffffff);
+    box-sizing: border-box;
+    transition: width .15s ease;
+  }
+
+  .builder-header>.brand {
+    padding: 0 34px 0 8px;
+    font-size: 15px;
+    line-height: 1.2;
+  }
+
+  /* "Intel" over "Sourcerer", beside the icon. */
+  .builder-header .brand-name>span {
+    display: block;
+  }
+
+  .builder-header .sidebar-toggle {
+    position: absolute;
+    top: 24px;
+    right: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--muted);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .builder-header .sidebar-toggle:hover {
+    background: var(--ground);
+    color: var(--ink);
+  }
+
+  /* Collapsed: a thin rail with the icon and the expand button; the page takes the rest. */
+  :root[data-sidebar="collapsed"] {
+    --sidebar-width: 52px;
+  }
+
+  :root[data-sidebar="collapsed"] .builder-header {
+    align-items: center;
+    padding-inline: 6px;
+  }
+
+  :root[data-sidebar="collapsed"] .builder-header>.brand {
+    padding: 0;
+  }
+
+  :root[data-sidebar="collapsed"] .builder-header .brand-name,
+  :root[data-sidebar="collapsed"] .builder-header .builder-links,
+  :root[data-sidebar="collapsed"] .builder-header .temporary-banner {
+    display: none;
+  }
+
+  :root[data-sidebar="collapsed"] .builder-header .sidebar-toggle {
+    position: static;
+  }
+
+  .builder-header .builder-links {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 2px;
+    font-size: 14px;
+  }
+
+  .builder-header .builder-links a {
+    padding: 7px 10px;
+    border-radius: 6px;
+  }
+
+  .builder-header .builder-links a:hover {
+    background: var(--ground);
+  }
+
+  .builder-header .builder-links a.active {
+    background: var(--ground);
+  }
+
+  /* The theme switch sits at the foot of the sidebar. */
+  .builder-header .header-theme-toggle {
+    align-self: flex-start;
+    margin: auto 0 0 4px;
+  }
+
+  /* Guests have no account pages to visit, so their sidebar holds only the guest section. */
+  .temporary-session .builder-header .builder-links {
+    display: none;
+  }
+
+  /* The guest section stacks under the brand instead of running beside it. */
+  .builder-header .temporary-banner {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin: 0;
+    padding: 0 8px;
+    border-left: 0;
+  }
+}
+
+/* The collapse button only means something beside the wide-screen sidebar. */
+@media (max-width: 999px) {
+  .sidebar-toggle {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .builder-header,
+  body {
+    transition: none !important;
+  }
+}
+
+/* Phones: the header is two rows instead of three. The brand and theme switch share the top row,
+   and the page links sit in one row below that scrolls sideways instead of wrapping. */
+@media (max-width: 760px) {
+  .builder-header,
+  .library-page .builder-header,
+  .sources-page>.builder-header,
+  .queue-builder .builder-header {
+    position: relative;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    padding: 10px 16px 0;
+  }
+
+  .builder-header>.brand {
+    min-height: 34px;
+    padding-right: 96px;
+  }
+
+  .builder-header .builder-links {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    gap: 20px;
+    margin: 0 -16px;
+    padding: 0 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .builder-header .builder-links::-webkit-scrollbar {
+    display: none;
+  }
+
+  .temporary-session .builder-header .builder-links {
+    display: none;
+  }
+
+  .builder-header .builder-links a {
+    flex: 0 0 auto;
+    padding: 10px 0;
+  }
+
+  .builder-header .builder-links a.active {
+    box-shadow: inset 0 -2px 0 var(--ink);
+  }
+
+  .builder-header .header-theme-toggle {
+    position: absolute;
+    top: 13px;
+    right: 16px;
+  }
+
+  /* Every page title sits the same 24px below the header, as on Topics. */
+  .lib-title-row,
+  .sources-title-row {
+    padding-top: 8px;
+  }
+
+  /* Topic suggestions: title on its own line, buttons under it on the right. */
+  .topic-suggestion {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px 8px;
+  }
+
+  .topic-suggestion>div {
+    flex-basis: 100%;
+  }
+}
+
+/* Library on phones: just search, filters and the list. Tapping an article opens its
+   preview in a centered popup instead of below the list. */
+.lib-preview-close,
+.lib-preview-backdrop {
+  display: none;
+}
+
+@media (max-width: 859px) {
+  .library-page .lib-title-row,
+  .lib-full-toggle,
+  .lib-full-bar,
+  .lib-item-row .lib-queue-btn,
+  .lib-queue-visible,
+  .library-page #lib-panel-queue {
+    display: none !important;
+  }
+
+  .library-page .lib-toolbar {
+    padding-top: 16px;
+  }
+
+  .library-page .lib-list {
+    max-height: none;
+    margin-bottom: 0;
+  }
+
+  .library-page .lib-detail {
+    display: none;
+  }
+
+  /* With no details column, a highlighted row only makes sense while its preview is open. */
+  :root:not([data-lib-preview]) .lib-item-row.selected {
+    background: transparent;
+  }
+
+  :root[data-lib-preview] body {
+    overflow: hidden;
+  }
+
+  :root[data-lib-preview] .lib-preview-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    background: #071f4a66;
+  }
+
+  :root[data-lib-preview] .library-page .lib-detail {
+    display: block;
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    z-index: 901;
+    width: min(560px, calc(100vw - 24px));
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: translate(-50%, -50%);
+    margin: 0;
+    padding: 0 20px 20px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--hex-ffffff);
+    box-shadow: 0 20px 65px #071f4a40;
+  }
+
+  :root[data-lib-preview] .lib-preview-close {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    justify-content: flex-end;
+    margin: 0 -20px;
+    padding: 8px 8px 0;
+    background: linear-gradient(var(--hex-ffffff) 70%, transparent);
+  }
+
+  .lib-preview-close button {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink);
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .lib-preview-close button:hover,
+  .lib-preview-close button:focus-visible {
+    background: var(--ground);
+  }
+
+  :root[data-lib-preview] .lib-panel-details[aria-busy="true"] {
+    opacity: 0;
+  }
+}
+
+/* Import popup: the + button only shows on phones, where the add box is hidden. */
+.lib-import-open {
+  display: none;
+}
+
+@media (max-width: 859px) {
+  .lib-tabs .lib-import-open {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    margin-left: auto;
+    padding: 0;
+    border: 1px solid var(--ink);
+    border-radius: 50%;
+    background: var(--ink);
+    color: var(--hex-ffffff);
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .library-page #library-feedback:not([hidden]) {
+    margin: 12px 0 0;
+  }
+}
+
+.lib-import-dialog {
+  width: 480px;
+  padding: 24px;
+}
+
+.lib-import-dialog label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.lib-import-row {
+  display: flex;
+  gap: 8px;
+}
+
+.lib-import-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.lib-import-row button {
+  flex: 0 0 auto;
+  min-height: 44px;
+}
+
+.lib-import-hint {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.lib-import-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.lib-import-or::before,
+.lib-import-or::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--rule);
+}
+
+.lib-import-dialog .lib-import-file {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin: 0;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lib-import-dialog .lib-import-file:hover,
+.lib-import-dialog .lib-import-file:focus-within {
+  border-color: var(--ink);
+}
+
+#import-feedback {
+  margin: 14px 0 0;
+  font-size: 14px;
+}
+
+.lib-import-dialog .lib-dialog-actions {
+  margin-top: 20px;
 }

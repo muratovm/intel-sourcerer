@@ -65,6 +65,8 @@
             ${pir_filter}${source_filter}${origin_filter}${topic_filter}${days_filter}${tag_filter}${kind_filter}
           </div>
         </details>
+        <button type="button" class="lib-import-open" aria-haspopup="dialog" aria-label="Import articles" title="Import articles">+</button>
+        <button type="button" class="lib-full-toggle" data-library-full-toggle aria-pressed="false" aria-label="Full screen" title="Full screen (F)">⤢</button>
       </nav>
       </div>
       ${active_chips}
@@ -109,6 +111,9 @@
           </div>
         </section>
       </div>
+      <div class="lib-full-bar">
+        <button type="button" class="lib-full-exit" data-library-full-toggle title="Exit full screen (F or Esc)">⤡ Exit full screen</button>
+      </div>
     </main>
     <dialog
       id="delete-dialog"
@@ -128,6 +133,28 @@
           Delete article
         </button>
       </div>
+    </dialog>
+    <dialog id="import-dialog" class="lib-dialog lib-import-dialog" aria-labelledby="import-title">
+      <form id="import-form">
+        <h2 id="import-title" tabindex="-1" autofocus>Import articles</h2>
+        <label for="import-url">Article link</label>
+        <div class="lib-import-row">
+          <input id="import-url" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…" />
+          <button id="import-paste" type="button">Paste</button>
+        </div>
+        <p class="muted lib-import-hint">Several links at once work too. A YouTube playlist becomes a topic.</p>
+        <div class="lib-import-or"><span>or</span></div>
+        <label class="lib-import-file">
+          <input id="import-files" class="sr-only" type="file" multiple accept=".pdf,.eml,.pptx,.mp3,.m4a,.ogg,.wav,.mp4,.webm" />
+          Choose files
+        </label>
+        <p class="muted lib-import-hint">PDF, email, slides, audio or video.</p>
+        <p id="import-feedback" role="status" hidden></p>
+        <div class="lib-dialog-actions">
+          <button id="import-cancel" type="button">Cancel</button>
+          <button id="import-add" type="submit" class="primary">Add</button>
+        </div>
+      </form>
     </dialog>
     <dialog id="rename-dialog" class="lib-dialog" aria-labelledby="rename-title">
       <form id="rename-form">
