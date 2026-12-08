@@ -22,6 +22,7 @@ import { initShortcuts } from "/workspace/shortcuts.js";
 
 const $ = (id) => document.getElementById(id);
 let standaloneURL = null;
+let focusTiming = false; // a timer is running on the open article
 let state,
   currentArticle,
   noteModel,
@@ -148,6 +149,8 @@ function setBusy(value) {
   $("quote-selection").disabled = value || !selectedPassage;
   const standaloneRead = $("standalone-mark-read");
   if (standaloneRead) standaloneRead.disabled = value;
+  const quickMark = $("focus-mark-read");
+  if (quickMark) quickMark.disabled = value;
   document
     .querySelectorAll("[data-action]")
     .forEach(
@@ -1464,6 +1467,8 @@ function syncStandaloneReadUI() {
   const markBtn = $("standalone-mark-read");
   const unreadBtn = $("mark-unread");
   if (unreadBtn) unreadBtn.hidden = !article || !article.is_read;
+  const quickMark = $("focus-mark-read");
+  if (quickMark) quickMark.hidden = !article || Boolean(article.is_read) || isTemporarySession() || focusTiming;
   if (!markBtn) return;
   markBtn.hidden = !standaloneURL || !article || isTemporarySession();
   if (!markBtn.hidden) {
@@ -1498,6 +1503,20 @@ async function setStandaloneRead(isRead, triggerEl = null) {
     setBusy(false);
   }
 }
+
+// Marking read without a timer: the button beside Start timer.
+document.addEventListener("focus-render", (event) => {
+  focusTiming = Boolean(event.detail?.timing);
+  syncStandaloneReadUI();
+});
+$("focus-mark-read")?.addEventListener("click", async (event) => {
+  if (!currentArticle || currentArticle.is_read) return;
+  await setStandaloneRead(true, event.currentTarget);
+  const q = state?.queue;
+  if (!standaloneURL && q) {
+    document.querySelectorAll(".queue-progress").forEach((el) => (el.value = q.read_count));
+  }
+});
 
 $("standalone-mark-read")?.addEventListener("click", (event) => {
   if (!currentArticle) return;
@@ -2400,4 +2419,41 @@ window.addEventListener("popstate", async () => {
   } catch (error) {
     notice(error.message);
   }
+})();
+
+// Phone reader: tuck the top bar away while scrolling down an article or notes, bring it back on scroll up.
+(() => {
+  const reader = $("reader");
+  const header = reader?.querySelector(".reader-session-header");
+  const phone = matchMedia("(max-width: 700px)");
+  if (!reader || !header) return;
+  const lastTop = new WeakMap();
+  let quietUntil = 0; // reopening an article jumps to the saved position; that is not the reader scrolling
+  const tuck = (hide) => {
+    if (hide && !reader.classList.contains("header-tucked")) {
+      reader.style.setProperty("--reader-header-h", `${header.offsetHeight}px`);
+    }
+    reader.classList.toggle("header-tucked", hide);
+  };
+  $("workspace")?.addEventListener(
+    "scroll",
+    (event) => {
+      const pane = event.target;
+      if (!phone.matches || !(pane instanceof Element) || !pane.matches(".article-pane, .notes-pane")) return;
+      const top = pane.scrollTop;
+      const delta = top - (lastTop.get(pane) ?? 0);
+      lastTop.set(pane, top);
+      if (performance.now() < quietUntil) return;
+      if (top < 40) tuck(false);
+      else if (delta > 6) tuck(true);
+      else if (delta < -6) tuck(false);
+    },
+    true,
+  );
+  phone.addEventListener("change", () => tuck(false));
+  document.addEventListener("reader-article", () => {
+    quietUntil = performance.now() + 600;
+    tuck(false);
+  });
+  document.querySelectorAll(".reader-tabs button").forEach((tab) => tab.addEventListener("click", () => tuck(false)));
 })();

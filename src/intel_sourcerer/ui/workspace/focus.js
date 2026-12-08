@@ -41,6 +41,8 @@
       "focus-end",
     ])
       element(id).disabled = busy;
+    // The reader shows its own Mark read button only while no timer runs on this article.
+    document.dispatchEvent(new CustomEvent("focus-render", { detail: { timing: same } }));
     element("focus-pause").textContent =
       session?.status === "paused" ? "Resume" : "Pause";
     if (same) {

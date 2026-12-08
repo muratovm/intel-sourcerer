@@ -11649,3 +11649,24 @@ html[data-eclipse="1"]::view-transition-new(root) {
 .home-gym>.gym-continue {
   margin-top: 24px;
 }
+
+/* Phone reader: the top bar tucks away while scrolling down and returns on scroll up. */
+@media (max-width: 700px) {
+  body:not(.temporary-session) #reader {
+    overflow: hidden;
+  }
+
+  .reader-session-header {
+    transition: margin-top 0.22s ease;
+  }
+
+  #reader.header-tucked .reader-session-header {
+    margin-top: calc(-1 * var(--reader-header-h, 120px));
+  }
+}
+
+@media (max-width: 700px) and (prefers-reduced-motion: reduce) {
+  .reader-session-header {
+    transition: none;
+  }
+}

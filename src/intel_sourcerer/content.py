@@ -194,7 +194,9 @@ def prepare_article(html, url, math_node):
             tag.decompose()
             continue
         # Lightboxes and responsive copies repeat an image already placed; keep the first.
-        if link and any(_media_key(item['url']) == _media_key(link) for item in media if item['url']):
+        # The hero often appears twice: once as the share image, once in the body, at two CDN addresses.
+        same_hero = media and len(label) >= 40 and label.casefold() not in UNINFORMATIVE_DESCRIPTIONS and label == media[0]['description']
+        if same_hero or link and any(_media_key(item['url']) == _media_key(link) for item in media if item['url']):
             anchor = tag.find_parent('a')
             tag.decompose()
             if anchor and not anchor.get_text(strip=True) and not anchor.find(True):

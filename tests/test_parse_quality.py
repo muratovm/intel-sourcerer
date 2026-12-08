@@ -90,3 +90,15 @@ def test_parse_quality_counts_leftovers_and_skips_designed_repeats():
     assert (found['dup_image'], found['chrome_image'], found['no_description']) == (1, 1, 1)
     panel = render_parse_quality({'Example <Labs>': {'articles': 2, 'clean': 1, 'words': 900, 'issues': found}})
     assert '1 of 2 saved articles (50%)' in panel and 'Example &lt;Labs&gt;' in panel
+
+
+def test_hero_at_two_addresses_with_the_same_description_is_kept_once():
+    alt = 'Collage illustration of a duck in flight crossing from blue paper onto grid paper.'
+    _, media = reader(
+        f'<img src="https://assets.example.com/aaa.jpg" alt="{alt}"><img src="https://assets.example.com/bbb.jpg?w=2560" alt="{alt}">'
+        + BODY
+        + '<img src="https://assets.example.com/c1.png" alt="Excess success rate vs. cost, chart one of two in this section">'
+        + BODY
+        + '<img src="https://assets.example.com/c2.png" alt="Excess success rate vs. cost, chart one of two in this section">'
+    )
+    assert [m['url'].rsplit('/', 1)[-1] for m in media] == ['aaa.jpg', 'c1.png', 'c2.png']
