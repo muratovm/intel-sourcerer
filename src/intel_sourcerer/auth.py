@@ -123,6 +123,9 @@ class Accounts:
             parsed=SimpleCookie();parsed.load(cookie or '')
             token=parsed['intel_session'].value
         except Exception:return None
+        if token.startswith('demo.'):
+            demo = getattr(self, 'demo', None)
+            return demo.session(token) if demo else None
         if token.startswith('anon.'):
             parts = token.split('.')
             if len(parts) != 4:

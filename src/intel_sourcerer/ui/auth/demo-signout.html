@@ -1,0 +1,10 @@
+<section class="account-signout" aria-label="End the demo">
+  <p>You're using a <strong>demo copy</strong> of the library. It's deleted at ${expires}.</p>
+  <div class="account-actions">
+    <form method="post" action="/auth/logout">
+      <input type="hidden" name="csrf_token" value="${csrf}">
+      <button type="submit" class="account-signout-button">End demo</button>
+    </form>
+    <a class="account-link-btn" href="/login">Sign in</a>
+  </div>
+</section>

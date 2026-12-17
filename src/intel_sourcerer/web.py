@@ -23,6 +23,12 @@ from .classic import read_articles, render_page
 from .config import load_sources, set_source_enabled
 from .discovery import import_link
 from .guest_routes import guest_option
+from .demo import (
+    ALLOWED_AUTH_POSTS as DEMO_AUTH_POSTS,
+    BLOCKED_GETS as DEMO_BLOCKED_GETS,
+    BLOCKED_MESSAGE as DEMO_BLOCKED,
+    BLOCKED_POSTS as DEMO_BLOCKED_POSTS,
+)
 from .http_common import (
     SHARED_STATIC_FILES,
     build_csp,
@@ -56,6 +62,7 @@ APP_HEAD = (
     '<script src="/magic.js" defer></script>'
 )
 ACCOUNT_LINK = '<a href="/account">Account</a>'
+DEMO_LINK = '<a href="/account" title="You are using a demo copy. Open it to see stats or end the demo.">Demo</a>'
 STATIC_FILES = {
     "/app.js": ("shared/app.js", "text/javascript; charset=utf-8"),
     "/sw.js": ("shared/sw.js", "text/javascript; charset=utf-8"),
@@ -131,6 +138,18 @@ def render_sources(config, csrf_token="", database=None):
 _GZIPPED = {}
 
 
+def demo_account_page(page):
+    """Drop the account panels a throwaway demo copy has no use for."""
+    import re
+
+    for label in ("Data, backups and export", "Active sessions"):
+        page = re.sub(
+            r'<section class="account-panel" aria-label="' + re.escape(label) + r'">.*?</section>\s*',
+            "", page, count=1, flags=re.S,
+        )
+    return page.replace("<h1 class=\"account-title\">Account</h1>", "<h1 class=\"account-title\">Demo</h1>")
+
+
 def gzipped_file(file_path, etag):
     """Compressed bytes for a static file, computed once per version (the ETag changes with the file)."""
     import gzip
@@ -180,6 +199,11 @@ def create_server(
     from .auth import Accounts
 
     accounts = Accounts(database, config) if auth_enabled else None
+    demo = None
+    if accounts and not api_only:
+        from .demo import Demo
+
+        demo = accounts.demo = Demo(accounts)
     # A localhost server can still be reached through a public viewer or reverse proxy.
     setup_code = os.environ.get("INTEL_SETUP_TOKEN", "").strip()
     env_setup_code = bool(setup_code)
@@ -308,11 +332,66 @@ def create_server(
                     if setup
                     else "Your library, notes, and reading history are private to your account.",
                     error=escape(error),
-                    content=content + guest_option(),
+                    content=content + self.demo_option() + guest_option(),
                 ),
                 "text/html; charset=utf-8",
                 status,
             )
+
+        def demo_option(self):
+            from .demo import demo_enabled
+
+            return load_template("auth/demo-option.html") if demo and demo_enabled() else ""
+
+        def demo_page(self, error="", status=200):
+            """A confirm step, so link previews that fetch /demo don't each make a copy."""
+            session = accounts.session(self.headers.get("Cookie"))
+            if session and session.get("demo"):
+                self.redirect("/")
+                return
+            if not session:
+                token, csrf = accounts.new_session()
+                self.cookie(token, max_age=1800)
+            else:
+                csrf = session["csrf"]
+            signed_in = (
+                f"Opening the demo signs you out of {escape(session['username'])}."
+                if session and session.get("user_id")
+                else ""
+            )
+            self.respond(
+                render_template(
+                    "auth/page.html",
+                    title="Try the demo",
+                    description="You get a private copy of a real threat-intel library: the Library, Topics, "
+                    "Indicators, Sources, Stats, and the reader with notes and highlights. Change anything you like.",
+                    error=escape(error),
+                    content=render_template("auth/demo-start.html", csrf=escape(csrf), signed_in=signed_in),
+                ),
+                "text/html; charset=utf-8",
+                status,
+            )
+
+        def start_demo(self):
+            session = accounts.session(self.headers.get("Cookie"))
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if "Transfer-Encoding" in self.headers or not 0 < length <= 4096:
+                    raise ValueError("Invalid request.")
+                data = parse_qs(self.rfile.read(length).decode())
+                if not session or not secrets.compare_digest(data.get("csrf_token", [""])[0], session["csrf"]):
+                    raise ValueError("Refresh the page and try again.")
+                token, _, max_age = demo.start(self.real_client())
+            except (ValueError, UnicodeError) as exc:
+                self.demo_page(str(exc), 400)
+                return
+            except (OSError, sqlite3.Error):
+                self.demo_page("The demo couldn't start. Try again later.", 503)
+                return
+            accounts.revoke(session)
+            demo.end(session)
+            self.cookie(token, max_age=max_age)
+            self.redirect("/")
 
         def context(self):
             if not accounts:
@@ -331,13 +410,23 @@ def create_server(
             ensure_schema(session["database_path"])
             return session["database_path"], session["config_path"], session["csrf"]
 
+        def in_demo(self):
+            return bool((getattr(self, "session", None) or {}).get("demo"))
+
         def account_page(self, error="", status=200, message="", ai_form=None):
             if api_only and self.headers.get("Accept") == "application/json":
                 self.respond({"message": error or message, "page": "account"}, status=status)
                 return
             csrf = escape(self.session["csrf"])
-            content = render_template("auth/password.html", csrf=csrf)
-            signout = render_template("auth/signout.html", username=escape(self.session["username"]), csrf=csrf)
+            if self.in_demo():
+                from .http_common import display_timezone
+
+                ends = datetime.fromtimestamp(self.session["expires"], display_timezone()).strftime("%-I:%M %p")
+                content = '<p class="muted">This demo copy has no password or account settings.</p>'
+                signout = render_template("auth/demo-signout.html", csrf=csrf, expires=escape(ends))
+            else:
+                content = render_template("auth/password.html", csrf=csrf)
+                signout = render_template("auth/signout.html", username=escape(self.session["username"]), csrf=csrf)
             from .ai_assist import ai_status
             from .backups import backup_summary
             from .http_common import display_timezone
@@ -389,8 +478,9 @@ def create_server(
                 if ai["enabled"]
                 else "Set INTEL_AI_URL (Ollama) or OPENAI_API_KEY / ANTHROPIC_API_KEY"
             )
-            self.respond(
-                render_template(
+            if self.in_demo():
+                ai_panel = ""
+            page = render_template(
                     "auth/account-page.html",
                     csrf=csrf,
                     error=escape(error),
@@ -414,10 +504,10 @@ def create_server(
                     logout_others_disabled="" if other_sessions else "disabled",
                     history_panel=history_panel,
                     ai_panel=ai_panel,
-                ),
-                "text/html; charset=utf-8",
-                status,
-            )
+                )
+            if self.in_demo():
+                page = demo_account_page(page)
+            self.respond(page, "text/html; charset=utf-8", status)
 
         def auth_post(self):
             path = urlsplit(self.path).path
@@ -436,6 +526,8 @@ def create_server(
                         {"error": "Refresh the page and try again."}, status=403
                     )
                     return
+                if session.get("demo") and path not in DEMO_AUTH_POSTS and path != "/auth/login":
+                    raise ValueError(DEMO_BLOCKED)
                 username, password = (
                     data.get("username", [""])[0],
                     data.get("password", [""])[0],
@@ -516,6 +608,8 @@ def create_server(
                         self.account_page("Account created.")
                         return
                     accounts.revoke(session)
+                    if demo:
+                        demo.end(session)
                     self.clear_cookie()
                     self.redirect("/login")
                     return
@@ -523,6 +617,8 @@ def create_server(
                     self.respond({"error": "Not found"}, status=404)
                     return
                 accounts.revoke(session)
+                if demo:
+                    demo.end(session)
                 token, _ = accounts.new_session(user_id)
                 self.cookie(token)
                 self.redirect("/")
@@ -548,7 +644,8 @@ def create_server(
                         "__USER_ID__", getattr(self, "user_id", "local")
                     )
                     if accounts and getattr(self, "user_id", None):
-                        body = body.replace("<!-- account-link -->", ACCOUNT_LINK)
+                        in_demo = (getattr(self, "session", None) or {}).get("demo")
+                        body = body.replace("<!-- account-link -->", DEMO_LINK if in_demo else ACCOUNT_LINK)
                     elif not accounts:
                         # With no accounts there is no Account page to hold the stats.
                         body = body.replace("<!-- account-link -->", '<a href="/stats">Stats</a>')
@@ -656,6 +753,14 @@ def create_server(
             ):
                 self.respond({"error": "Not found"}, status=404)
                 return
+            if demo and path == "/demo":
+                from .demo import demo_enabled
+
+                if demo_enabled():
+                    self.demo_page()
+                else:
+                    self.redirect("/login")
+                return
             if accounts and path in {"/login", "/setup"}:
                 if path == "/setup" and not accounts.empty():
                     self.redirect("/login")
@@ -673,6 +778,9 @@ def create_server(
             if not context:
                 return
             database, config, csrf_token = context
+            if self.in_demo() and path in DEMO_BLOCKED_GETS:
+                self.respond({"error": DEMO_BLOCKED}, status=403)
+                return
             if accounts and path == "/account":
                 self.account_page()
                 return
@@ -977,6 +1085,9 @@ def create_server(
             ):
                 self.respond({"error": "Not found"}, status=404)
                 return
+            if demo and path == "/demo/start":
+                self.start_demo()
+                return
             if accounts and path.startswith("/auth/"):
                 self.auth_post()
                 return
@@ -984,6 +1095,9 @@ def create_server(
             if not context:
                 return
             database, config, csrf_token = context
+            if self.in_demo() and path in DEMO_BLOCKED_POSTS:
+                self.respond({"error": DEMO_BLOCKED}, status=403)
+                return
             user_lock = discovery_lock_for(database)
             if path.startswith("/api/"):
                 try:

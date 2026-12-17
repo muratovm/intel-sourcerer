@@ -1,0 +1,6 @@
+<form method="post" action="/demo/start">
+  <input type="hidden" name="csrf_token" value="${csrf}">
+  <p class="muted">${signed_in}</p>
+  <button type="submit" class="primary">Open the demo</button>
+</form>
+<p class="auth-guest-hint">Notes, highlights, and reading history start empty. The demo can't fetch new articles or take uploads. <a href="/login">Sign in</a> or <a href="/guest">read as a guest</a> instead.</p>
