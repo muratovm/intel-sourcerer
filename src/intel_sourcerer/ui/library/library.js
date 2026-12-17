@@ -622,8 +622,22 @@ previewBackdrop.className = "lib-preview-backdrop";
 document.querySelector(".library-page")?.append(previewBackdrop);
 const previewClose = document.createElement("div");
 previewClose.className = "lib-preview-close";
-previewClose.innerHTML = '<button type="button" aria-label="Close preview" title="Close">×</button>';
+previewClose.innerHTML =
+  '<button type="button" aria-label="Close preview" title="Close">×</button><a class="lib-preview-read" href="#" hidden></a>';
 detailSection?.prepend(previewClose);
+// On phones the sticky bar holds × on the left and Read on the right, copied from the article shown in the panel.
+const previewRead = previewClose.querySelector(".lib-preview-read");
+function syncPreviewRead() {
+  const source = detailSection?.querySelector(".lib-panel-details .lib-open-icon");
+  previewRead.hidden = !source;
+  if (!source) return;
+  previewRead.href = source.href;
+  previewRead.innerHTML = source.innerHTML;
+  previewRead.setAttribute("aria-label", source.getAttribute("aria-label") || "Open in reader");
+}
+const detailPanelNode = detailSection?.querySelector(".lib-panel-details");
+if (detailPanelNode) new MutationObserver(syncPreviewRead).observe(detailPanelNode, { childList: true, subtree: true });
+syncPreviewRead();
 let previewPushed = false;
 let previewOpener = null;
 const previewOpen = () => document.documentElement.hasAttribute("data-lib-preview");
@@ -633,7 +647,9 @@ function openPreview() {
   document.documentElement.setAttribute("data-lib-preview", "");
   detailSection?.setAttribute("role", "dialog");
   detailSection?.setAttribute("aria-modal", "true");
-  previewClose.querySelector("button").focus({ preventScroll: true });
+  // Move focus into the sheet itself, not onto ×, so nothing shows as selected but screen readers land in the preview.
+  detailSection.tabIndex = -1;
+  detailSection.focus({ preventScroll: true });
 }
 function closePreview({ viaHistory = false } = {}) {
   if (!previewOpen()) return;
@@ -763,3 +779,45 @@ window.addEventListener("popstate", () => {
   });
   sync();
 })();
+
+// Source and topic menus: type to narrow the list, Enter opens the first match, arrows move through matches.
+for (const search of document.querySelectorAll(".lib-menu-search")) {
+  const list = search.closest(".lib-tag-list");
+  const menu = search.closest("details");
+  const empty = list.querySelector(".lib-menu-empty");
+  const options = [...list.querySelectorAll("a.lib-tag-option")];
+  const visible = () => options.filter((option) => !option.hidden);
+  search.addEventListener("input", () => {
+    const words = search.value.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    for (const option of options) {
+      const text = option.textContent.toLocaleLowerCase();
+      option.hidden = !words.every((word) => text.includes(word));
+    }
+    empty.hidden = visible().length > 0;
+  });
+  search.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      const first = visible()[0];
+      if (first) location.assign(first.href);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      visible()[0]?.focus();
+    } else if (event.key === "Escape" && search.value) {
+      event.preventDefault();
+      event.stopPropagation();
+      search.value = "";
+      search.dispatchEvent(new Event("input"));
+    }
+  });
+  list.addEventListener("keydown", (event) => {
+    if (!event.target.matches("a.lib-tag-option") || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    const shown = visible();
+    const index = shown.indexOf(event.target) + (event.key === "ArrowDown" ? 1 : -1);
+    (index < 0 ? search : shown[Math.min(index, shown.length - 1)]).focus();
+  });
+  menu?.addEventListener("toggle", () => {
+    if (menu.open && matchMedia("(hover: hover)").matches) search.focus();
+  });
+}

@@ -1,6 +1,10 @@
 <p class="lib-detail-meta">
   <span class="format-chip format-${format_class}">${format_label}</span>
   ${publisher} · ${published_date}${origin}
+  <a class="lib-open-icon" href="${opened}" aria-label="Open in reader" title="Open in reader"
+    ><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+      ><path d="M2 5.5C4.5 4.3 7.5 4.3 12 6.5v13c-4.5-2.2-7.5-2.2-10-1z" /><path d="M22 5.5c-2.5-1.2-5.5-1.2-10 1v13c4.5-2.2 7.5-2.2 10-1z" /></svg
+    ><span>Read</span></a>
 </p>
 <h2>${title}</h2>
 ${details}
@@ -9,7 +13,6 @@ ${preview}
 <div class="lib-note-content">${notes}</div>
 <p class="lib-edited">${edited}</p>
 <div class="lib-actions">
-  <a class="lib-open" href="${opened}">Open in reader</a>
   <button type="button" class="lib-detail-queue" data-queue-url="${url}" data-queue-title="${title}" data-queue-publisher="${publisher}" data-queue-minutes="${minutes}" aria-pressed="false">+ Queue</button>
   <a class="lib-export" href="${exported}" download="article-notes.md">Export notes</a>
   <details class="export-menu">

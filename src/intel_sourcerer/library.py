@@ -279,16 +279,31 @@ def _clean_author(raw):
     return text
 
 
+_WORDS = {}
+
+
+def _reading_words(row):
+    """reading_word_count re-renders the whole article; remember it per URL until the content changes."""
+    from .content import reading_word_count
+
+    markdown, text, html = row.get("content_markdown"), row.get("content_text") or "", row.get("content_html")
+    key = (row["url"], hash(markdown), hash(text), hash(html))
+    if key not in _WORDS:
+        if len(_WORDS) > 2000:
+            _WORDS.clear()
+        _WORDS[key] = reading_word_count(markdown, text, html)
+    return _WORDS[key]
+
+
 def resource_details(row):
     """Facts about the selected item for the library's side panel: status, length, source, added, author."""
-    from .content import reading_word_count
     from .transcripts import has_transcript
     from .youtube import video_duration
 
     media = row["content_format"] in {"audio", "video"} or row["url"].startswith("https://www.youtube.com/watch?v=")
     transcribed = bool(row["has_transcript"]) if "has_transcript" in row and row.get("content_markdown") is None else has_transcript(row.get("content_markdown"))
-    words = reading_word_count(row.get("content_markdown"), row.get("content_text") or "", row.get("content_html")) if not media or transcribed else 0
-    mins = max(1, -(-words // 200)) if words else 0
+    words = _reading_words(row) if not media or transcribed else 0
+    mins = max(1, -(-words // 100)) if words else 0
     read_dur = f"{mins // 60}h {mins % 60}m" if mins >= 60 and mins % 60 else f"{mins // 60}h" if mins >= 60 else f"{mins} min"
     read = f"~{read_dur} read · {words:,} words" if words else ""
     facts = []
@@ -385,6 +400,15 @@ def _progress_label(row):
 
 def _last_touched(row):
     return max(row.get("position_updated_at") or "", row.get("notes_updated_at") or "")
+
+
+def _menu_search(noun):
+    """Type-to-filter box for long filter menus; library.js hides options that don't match."""
+    return (
+        f'<input type="search" class="lib-menu-search" placeholder="Type to filter {noun}" '
+        f'aria-label="Filter {noun}" autocomplete="off" spellcheck="false" />'
+        '<p class="lib-menu-empty" hidden>No matches</p>'
+    )
 
 
 def _row_tags(names):
@@ -808,7 +832,7 @@ def render_library_rows(rows, query="", notes_only=False, selected="", csrf_toke
         clear = f'<a class="lib-tag-clear" aria-label="Clear source filter" href="{link(source="", page="1")}">×</a>' if source else ""
         source_filter = (
             f'<details class="lib-filter-menu"><summary>{summary}</summary>'
-            f'<div class="lib-tag-list">{source_links}</div></details>{clear}'
+            f'<div class="lib-tag-list">{_menu_search("sources")}{source_links}</div></details>{clear}'
         )
     topic_links = "".join(
         f'<a class="lib-tag-option{" active" if tid == topic or (tag and topics_names[tid].casefold() == tag.casefold()) else ""}" '
@@ -823,7 +847,7 @@ def render_library_rows(rows, query="", notes_only=False, selected="", csrf_toke
         clear = f'<a class="lib-tag-clear" aria-label="Clear topic filter" href="{link(topic="", tag="", page="1")}">×</a>' if topic_label else ""
         topic_filter = (
             f'<details class="lib-filter-menu"><summary>{summary}</summary>'
-            f'<div class="lib-tag-list">{topic_links}</div></details>{clear}'
+            f'<div class="lib-tag-list">{_menu_search("topics")}{topic_links}</div></details>{clear}'
         )
     days_labels = dict(TIMEFRAME_OPTIONS)
     days_links = "".join(
