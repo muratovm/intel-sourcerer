@@ -22,6 +22,8 @@ MAX_PIRS = 50
 class Term:
     text: str
     pattern: re.Pattern
+    # Literal text any match must contain (casefolded), so most terms are ruled out by a fast substring check.
+    needle: str | None = None
 
 
 @dataclass(frozen=True)
@@ -81,7 +83,7 @@ def compile_term(raw):
     if raw.startswith("re:"):
         # Escape hatch for families of names (APT28, TA584, UNC6671); the caller owns the pattern.
         try:
-            return Term(raw, re.compile(rf"(?<!\w)(?:{raw[3:]})(?!\w)", re.I))
+            return Term(raw, re.compile(rf"(?<!\w)(?:{raw[3:]})(?!\w)", re.I))  # no needle: any regex
         except re.error as exc:
             raise ValueError(f"Invalid PIR regex {raw!r}: {exc}") from exc
     text = " ".join(raw.split()).lower()
@@ -91,7 +93,8 @@ def compile_term(raw):
         raise ValueError(f"Invalid PIR term {raw!r}: use 1–{MAX_TERM} characters, with * only at the end.")
     core = r"\s+".join(re.escape(word) for word in body.split(" "))
     tail = r"\w*" if prefix else r"(?:s|es)?(?!\w)"
-    return Term(text, re.compile(rf"(?<!\w){core}{tail}", re.I))
+    first_word = body.split(" ")[0]
+    return Term(text, re.compile(rf"(?<!\w){core}{tail}", re.I), first_word.casefold() if first_word.isascii() else None)
 
 
 def _terms(values, label):
@@ -174,8 +177,10 @@ def summary_text(summary):
 
 def _first_hit(terms, fields, used=()):
     """First term found, title before summary; skips text another group already claimed."""
-    for field, text in fields:
+    for field, text, folded in fields:
         for term in terms:
+            if term.needle is not None and term.needle not in folded:
+                continue  # the regex needs this literal text, so it can't match here
             for found in term.pattern.finditer(text):
                 span = found.span()
                 if not any(f == field and s < span[1] and span[0] < e for f, (s, e) in used):
@@ -185,7 +190,8 @@ def _first_hit(terms, fields, used=()):
 
 def article_fields(title, summary=""):
     """Normalise an article once so several PIRs can be checked without re-parsing its summary."""
-    return (("title", " ".join((title or "").split())), ("summary", summary_text(summary)))
+    title_text, summary_plain = " ".join((title or "").split()), summary_text(summary)
+    return (("title", title_text, title_text.casefold()), ("summary", summary_plain, summary_plain.casefold()))
 
 
 def evaluate(pir, title, summary="", *, fields=None):
@@ -207,11 +213,24 @@ def evaluate(pir, title, summary="", *, fields=None):
     return PirResult(pir, hits, tuple(missing), boosts, excluded_by)
 
 
+_MATCH_CACHE = {}
+MATCH_CACHE_SIZE = 20_000
+
+
 def match_article(pirs, title, summary=""):
     """Matched PIRs for an article, highest priority first, then strongest evidence."""
+    # Results depend only on the PIR list and the text, so repeat Library renders reuse them.
+    key = (tuple(id(pir) for pir in pirs), title, summary)
+    cached = _MATCH_CACHE.get(key)
+    if cached is not None and all(a is b for a, b in zip(cached[0], pirs)):
+        return list(cached[1])
     fields = article_fields(title, summary)
     results = [evaluate(pir, title, fields=fields) for pir in pirs if pir.enabled]
-    return sorted((r for r in results if r.matched), key=lambda r: (r.pir.priority, -r.score, r.pir.id))
+    matched = sorted((r for r in results if r.matched), key=lambda r: (r.pir.priority, -r.score, r.pir.id))
+    if len(_MATCH_CACHE) >= MATCH_CACHE_SIZE:
+        _MATCH_CACHE.clear()
+    _MATCH_CACHE[key] = (tuple(pirs), tuple(matched))
+    return matched
 
 
 def _print_result_rows(rows, limit):

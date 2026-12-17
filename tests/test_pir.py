@@ -184,3 +184,26 @@ def test_library_filters_by_pir(tmp_path, monkeypatch):
     filtered = render_library_rows(rows, pir="A")
     assert 'class="lib-active-chip">PIR: A · Ransom' in filtered
     assert "pir=A" in filtered  # links and pages keep the filter
+
+
+def _without_needles(pirs):
+    from dataclasses import replace
+
+    strip = lambda terms: tuple(replace(t, needle=None) for t in terms)
+    return [replace(p, require={g: strip(t) for g, t in p.require.items()}, boost=strip(p.boost), exclude=strip(p.exclude)) for p in pirs]
+
+
+def test_substring_check_and_cache_give_identical_results():
+    import intel_sourcerer.pir as pir_module
+
+    loaded = load_pirs(ROOT / "config" / "pir.toml")
+    summary = "Threat actors used credential theft against a bank. KEV entry added."
+    titles = ["What defenders need to know about ARTEX, the agentic AI framework threat actors abuse",
+              "Introducing Gemini 4 Neon", "Quarterly earnings call", "CVE-2026-1234 exploited in the wild",
+              "TA584 Innovates Initial Access", "RANSOMWARE hits Credit\nUnion"]
+    first = [[r.reason() for r in match_article(loaded, t, summary)] for t in titles]
+    again = [[r.reason() for r in match_article(loaded, t, summary)] for t in titles]
+    pir_module._MATCH_CACHE.clear()
+    reference = [[r.reason() for r in match_article(_without_needles(loaded), t, summary)] for t in titles]
+    assert first == again == reference
+    assert any(first)  # the titles above do exercise matches

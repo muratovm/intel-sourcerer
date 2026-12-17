@@ -42,7 +42,7 @@ from .net_safety import (
 )
 from .sessions import SessionError, session_db
 from .storage import BUSY_TIMEOUT, connect_database
-from .templates import SETUP_FIELD, UI_ROOT, load_template, render_template, versioned
+from .templates import SETUP_FIELD, UI_ROOT, asset_version, load_template, render_template, versioned
 
 VALID_DISCOVERY_DAYS = {0, 1, 3, 7, 14, 30, 60, 90, 180, 365}
 
@@ -126,6 +126,21 @@ def render_sources(config, csrf_token="", database=None):
         excluded=excluded,
         filters=load_filters(config),
     )
+
+
+_GZIPPED = {}
+
+
+def gzipped_file(file_path, etag):
+    """Compressed bytes for a static file, computed once per version (the ETag changes with the file)."""
+    import gzip
+
+    key = (str(file_path), etag)
+    if key not in _GZIPPED:
+        if len(_GZIPPED) > 200:
+            _GZIPPED.clear()
+        _GZIPPED[key] = gzip.compress(file_path.read_bytes(), compresslevel=6, mtime=0)
+    return _GZIPPED[key]
 
 
 def create_server(
@@ -556,28 +571,48 @@ def create_server(
 
         def respond_static(self, file_path, content_type):
             stat = file_path.stat()
-            etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+            request = urlsplit(self.path)
+            # Pages link assets as ?v=<version>; a URL naming this exact version can be cached for good,
+            # because any edit produces a new URL. Anything else revalidates against the ETag.
+            version = parse_qs(request.query).get("v", [""])[0]
+            cache_control = (
+                "public, max-age=31536000, immutable"
+                if version and version == asset_version(request.path)
+                else "public, max-age=0, must-revalidate"
+            )
+            # Static files hold no secrets or reflected input, so compressing them is safe (no BREACH risk).
+            compress = content_type.startswith(("text/", "application/javascript", "application/json", "image/svg")) and (
+                "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+            )
+            etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}{"-gz" if compress else ""}"'
+            extra = {"Vary": "Accept-Encoding"} if content_type.startswith(("text/", "application/", "image/svg")) else {}
             if self.headers.get("If-None-Match") == etag:
                 self.send_response(304)
                 self.send_header("ETag", etag)
+                for key, value in extra.items():
+                    self.send_header(key, value)
                 send_security_headers(
                     self,
                     csp=build_csp(include_pwa=True),
                     over_https=self.over_https(),
-                    cache_control="public, max-age=0, must-revalidate",
+                    cache_control=cache_control,
                 )
                 self.end_headers()
                 return
-            body = file_path.read_bytes()
+            body = gzipped_file(file_path, etag) if compress else file_path.read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("ETag", etag)
+            if compress:
+                self.send_header("Content-Encoding", "gzip")
+            for key, value in extra.items():
+                self.send_header(key, value)
             send_security_headers(
                 self,
                 csp=build_csp(include_pwa=True),
                 over_https=self.over_https(),
-                cache_control="public, max-age=0, must-revalidate",
+                cache_control=cache_control,
             )
             self.end_headers()
             self.wfile.write(body)
@@ -819,9 +854,7 @@ def create_server(
                     self.respond(asset.read_bytes(), "image/png")
                 return
             if path == "/brand-icon.png":
-                self.respond(
-                    Path(__file__).with_name("brand-icon.png").read_bytes(), "image/png"
-                )
+                self.respond_static(Path(__file__).with_name("brand-icon.png"), "image/png")
                 return
             if path in {"/topics", "/topic"}:
                 from .topics import list_topics, render_topic, render_topics, topic_data

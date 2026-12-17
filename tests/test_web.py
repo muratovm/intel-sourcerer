@@ -113,3 +113,28 @@ def test_framing_is_blocked_unless_configured(monkeypatch):
     assert frame_ancestors() == "'none'"
     monkeypatch.setenv("INTEL_SOURCERER_FRAME_ANCESTORS", "http://127.0.0.1:4141")
     assert frame_ancestors() == "http://127.0.0.1:4141"
+
+
+def test_versioned_assets_are_immutable_and_text_assets_gzip(tmp_path):
+    import gzip
+    import threading
+    import urllib.request
+    from intel_sourcerer.templates import asset_version
+    from intel_sourcerer.web import create_server
+
+    server = create_server(tmp_path / "db.sqlite3", 0, "config/sources.toml", auth_enabled=False)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    try:
+        current = urllib.request.urlopen(urllib.request.Request(f"{base}/reader.css?v={asset_version('/reader.css')}", headers={"Accept-Encoding": "gzip"}))
+        assert current.headers["Cache-Control"] == "public, max-age=31536000, immutable"
+        assert current.headers["Content-Encoding"] == "gzip"
+        assert b".lib-pir" in gzip.decompress(current.read())
+        stale = urllib.request.urlopen(f"{base}/reader.css?v=old")
+        assert stale.headers["Cache-Control"] == "public, max-age=0, must-revalidate"
+        assert stale.headers.get("Content-Encoding") is None
+        icon = urllib.request.urlopen(f"{base}/brand-icon.png")
+        assert icon.headers["ETag"] and len(icon.read()) < 50_000
+    finally:
+        server.shutdown()
+        server.server_close()
