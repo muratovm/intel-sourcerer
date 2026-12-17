@@ -29,10 +29,13 @@
         <p class="muted">
           Each article counts once, on the day you first mark it read. Changing
           its read status later does not erase that reading activity. Hover or
-          focus a day to see its count.
+          focus a day to see its count. Select a square to see the articles you finished.
         </p>
         <p class="muted">
           ${undated_label} excluded from the heatmap.
         </p>
+        <div class="heat-reading-details" aria-label="Articles finished by day">
+          ${day_panels}
+        </div>
         ${timed_sessions}
       </div>

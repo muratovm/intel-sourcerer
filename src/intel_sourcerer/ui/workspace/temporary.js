@@ -95,7 +95,7 @@
       body.querySelectorAll('[data-reading-exclude], figure, video, iframe').forEach(element => element.remove());
       const words = (body.textContent || '').trim().split(/\s+/).filter(Boolean).length;
       if (!words) throw new Error('This article has no saved text to time.');
-      model.timers.push({id: crypto.randomUUID(), article_url: article.url, title: article.title, word_count: words, target_seconds: data.target_seconds, estimated_seconds: Math.max(1, Math.ceil(words / 200)) * 60, started_at: stamp, resumed_at: stamp, elapsed_seconds: 0, status: 'running'});
+      model.timers.push({id: crypto.randomUUID(), article_url: article.url, title: article.title, word_count: words, target_seconds: data.target_seconds, estimated_seconds: Math.max(1, Math.ceil(words / 100)) * 60, started_at: stamp, resumed_at: stamp, elapsed_seconds: 0, status: 'running'});
       return timerState();
     }
     if (!current || current.id !== data.id) {

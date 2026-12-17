@@ -60,7 +60,7 @@ def timer_action(db, data, now=None):
                 article["title"],
                 words,
                 target,
-                max(1, math.ceil(words / 200)) * 60,
+                max(1, math.ceil(words / 100)) * 60,
                 stamp,
                 stamp,
                 "running",

@@ -597,7 +597,7 @@ def reading_word_count(markdown, fallback='', html=None):
 
 
 def estimate_minutes(content_format, url, word_count=None, media_json=None, fallback_text=""):
-    """Consistent reading/watching duration in minutes (media duration, or ceil(word_count / 200))."""
+    """Consistent reading/watching duration in minutes (media duration, or ceil(word_count / 100))."""
     from .youtube import video_duration
 
     media = content_format in {"audio", "video"} or (url or "").startswith("https://www.youtube.com/watch?v=")
@@ -607,7 +607,7 @@ def estimate_minutes(content_format, url, word_count=None, media_json=None, fall
             return max(1, round(dur / 60))
     words = word_count if (word_count is not None and word_count > 0) else len((fallback_text or "").split())
     if words > 0:
-        return max(1, -(-words // 200))
+        return max(1, -(-words // 100))
     return 5
 
 

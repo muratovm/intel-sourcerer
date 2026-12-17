@@ -44,7 +44,7 @@ def test_active_time_completion_retry_and_cleanup(tmp_path):
         db, dict(action="finish", id=started["id"]), now + timedelta(seconds=120)
     )
     assert finished["elapsed_seconds"] == 50
-    assert finished["estimated_seconds"] == 60
+    assert finished["estimated_seconds"] == 120
     assert db.execute("SELECT is_read FROM articles").fetchone()[0] == 1
     assert (
         timer_action(db, dict(action="finish", id=started["id"]), now)["id"]

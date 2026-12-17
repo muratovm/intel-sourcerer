@@ -1160,7 +1160,7 @@ $("queue-form").onsubmit = async (event) => {
     $("start").disabled = false;
   }
 };
-// Estimate prose reading time at 200 words per minute; exclude media placeholders.
+// Estimate prose reading time at 100 words per minute; exclude media placeholders.
 function proseMinutes(article) {
   const template = document.createElement("template");
   template.innerHTML = article.body_html || "";
@@ -1172,7 +1172,7 @@ function proseMinutes(article) {
     .trim()
     .split(/\s+/)
     .filter(Boolean).length;
-  return Math.max(1, Math.ceil(words / 200));
+  return Math.max(1, Math.ceil(words / 100));
 }
 
 // Minutes the focus timer starts at: the text to read, or the length of untranscribed media.

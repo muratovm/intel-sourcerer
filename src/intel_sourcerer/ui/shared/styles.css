@@ -11670,3 +11670,20 @@ html[data-eclipse="1"]::view-transition-new(root) {
     transition: none;
   }
 }
+
+/* Heatmap day selection uses native links, including keyboard navigation. */
+.heat-grid a.heat-day { cursor: pointer; text-decoration: none; }
+.heat-grid a.heat-day:hover { outline: 2px solid var(--accent); outline-offset: 2px; }
+.heat-read-day { display: none; padding: 20px; margin: 16px 0 24px; border: 1px solid var(--border); border-radius: 10px; scroll-margin-top: 24px; }
+.heat-read-day:target { display: block; }
+.heat-read-heading { display: flex; align-items: start; justify-content: space-between; gap: 16px; }
+.heat-read-heading h3 { margin: 0 0 4px; }
+.heat-read-heading p { margin: 0 0 12px; }
+.heat-read-list { list-style: none; padding: 0; margin: 0; }
+.heat-read-list li { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid var(--border); }
+.heat-read-list a { overflow-wrap: anywhere; }
+.heat-read-list .muted { font-size: 13px; }
+
+.heat-day-summary { margin: 4px 0 16px; padding: 12px 14px; background: var(--hex-eef1f6, #f4f7fc); border-radius: 8px; }
+.heat-day-summary p { margin: 0; }
+.heat-day-summary .muted { margin-top: 4px; font-size: 13px; line-height: 1.5; }
