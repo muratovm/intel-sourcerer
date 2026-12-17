@@ -135,3 +135,37 @@ def test_unplanned_failures_stay_with_their_source_or_article(tmp_path,monkeypat
     assert db.execute('SELECT fetch_error FROM articles WHERE url=?',(post.url,)).fetchone()[0]=='AttributeError: page shape changed'
     assert db.execute('SELECT COUNT(*) FROM import_runs').fetchone()[0]==1
     db.close()
+
+
+def test_title_keywords_rescue_lab_posts_the_global_keywords_miss():
+    lab=PublisherSource('openai','OpenAI','https://openai.com','ai_lab','https://openai.com/rss',title_keywords=('security','cryptograph*'))
+    post=Article('OpenAI','Joint statement on recent advances in cryptography','https://openai.com/p','p',datetime(2026,12,1,tzinfo=timezone.utc),None,None,'')
+    filters={'is_custom':True,'include_keywords':['cyber'],'exclude_keywords':['named a leader']}
+    assert selection_reason(post,lab,filters)=='Title keyword for OpenAI: cryptography'
+    assert selection_reason(post,replace(lab,title_keywords=()),filters) is None
+    assert selection_reason(replace(post,title='Securing the grid'),lab,filters) is None  # whole word only
+    assert selection_reason(replace(post,title='OpenAI security named a leader'),lab,filters) is None  # excludes still win
+
+
+def test_bad_title_keyword_is_rejected(tmp_path):
+    import pytest
+    from intel_sourcerer.config import load_sources
+    path=tmp_path/'s.toml'
+    path.write_text('schema_version = 1\n[[sources]]\nid = "x"\nname = "X"\nparent_url = "https://x.example"\nsource_type = "ai_lab"\ntitle_keywords = ["ran*som"]\n')
+    with pytest.raises(ValueError, match="ran"):
+        load_sources(path)
+
+
+def test_scheduled_import_cli_uses_days_and_prints_one_summary(tmp_path,monkeypatch,capsys):
+    import intel_sourcerer.importer as importer
+    seen={}
+    async def fake(config,database,since,until,**_):
+        seen['days']=(until-since).days
+        return {'since':since.isoformat(),'until':until.isoformat(),'errors':[],'paused':['cisa: paused. Trying again within the hour.'],
+                'sources':[{'id':'openai','inserted':2,'already_saved':5,'excluded':[{'title':'x'}]},{'id':'metr','inserted':0,'already_saved':3,'excluded':0}]}
+    monkeypatch.setattr(importer,'import_articles',fake)
+    importer.main(['--days','14','--summary'])
+    out=capsys.readouterr().out
+    assert seen['days']==14
+    assert '2 new, 8 already saved, 1 filtered out (openai 2)' in out
+    assert '! cisa: paused' in out

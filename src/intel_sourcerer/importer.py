@@ -85,7 +85,24 @@ def selection_reason(article, source, filters=None):
         return f'Custom feed: {source.name}'
     if source.id in ALWAYS_RELEVANT_SOURCES:
         return f'Published by {source.name}, a dedicated security research team'
-    return relevance_reason(article, filters=filters)
+    reason = relevance_reason(article, filters=filters)
+    if reason is None and source.title_keywords:
+        _, exc_re = _filter_patterns(filters)
+        if not (exc_re and exc_re.search(article.title)):
+            term = _title_keyword(article.title, source.title_keywords)
+            if term:
+                return f'Title keyword for {source.name}: {term}'
+    return reason
+
+
+def _title_keyword(title, terms):
+    from .pir import compile_term
+
+    for raw in terms:
+        found = compile_term(raw).pattern.search(title)
+        if found:
+            return found.group(0)
+    return None
 
 
 def _filter_patterns(filters):
@@ -408,13 +425,34 @@ async def import_articles(config, database, since, until, *, source_id=None):
         db.close()
 
 
-def main():
+def summary_line(report):
+    """One log line per run: totals, then any source that added articles, then errors."""
+    sources=report['sources']
+    added=', '.join(f"{s['id']} {s['inserted']}" for s in sources if s.get('inserted'))
+    line=(f"{datetime.now(timezone.utc).isoformat(timespec='seconds')} since {report['since'][:10]}: "
+          f"{sum(s.get('inserted',0) for s in sources)} new, {sum(s.get('already_saved',0) for s in sources)} already saved, "
+          f"{sum(len(s['excluded']) if isinstance(s.get('excluded'),list) else s.get('excluded') or 0 for s in sources)} filtered out"
+          + (f" ({added})" if added else ''))
+    for problem in report['errors']+report['paused']:
+        line+=f"\n  ! {problem}"
+    return line
+
+
+def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config',default='config/sources.toml')
     parser.add_argument('--database',default='data/intel_sourcerer.sqlite3')
-    parser.add_argument('--since',required=True,help='Inclusive YYYY-MM-DD in America/Toronto')
-    args=parser.parse_args()
-    since=datetime.fromisoformat(args.since).replace(tzinfo=ZoneInfo('America/Toronto')).astimezone(timezone.utc)
-    report=asyncio.run(import_articles(args.config,args.database,since,datetime.now(timezone.utc)))
-    print(json.dumps(report,indent=2))
+    window=parser.add_mutually_exclusive_group(required=True)
+    window.add_argument('--since',help='Inclusive YYYY-MM-DD in America/Toronto')
+    window.add_argument('--days',type=int,help='Look back this many days from now (for scheduled runs)')
+    parser.add_argument('--summary',action='store_true',help='Print one summary line instead of the full JSON report')
+    args=parser.parse_args(argv)
+    now=datetime.now(timezone.utc)
+    if args.days is not None:
+        if args.days<1:parser.error('--days must be at least 1')
+        since=now-timedelta(days=args.days)
+    else:
+        since=datetime.fromisoformat(args.since).replace(tzinfo=ZoneInfo('America/Toronto')).astimezone(timezone.utc)
+    report=asyncio.run(import_articles(args.config,args.database,since,now))
+    print(summary_line(report) if args.summary else json.dumps(report,indent=2),flush=True)
     if report['errors']:raise SystemExit(1)

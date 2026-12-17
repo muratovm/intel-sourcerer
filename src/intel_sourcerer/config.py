@@ -162,6 +162,9 @@ class PublisherSource:
     relevance: str = "auto"
     # Category or archive pages read alongside the feed, for publishers whose feed only holds the latest few posts.
     listing_urls: tuple[str, ...] = ()
+    # Extra terms that keep a post when they appear in its title, for broad feeds (AI labs) where the
+    # global keywords miss security posts. Same syntax as PIR terms: whole word, "x*" prefix.
+    title_keywords: tuple[str, ...] = ()
 
     def as_feed(self) -> FeedSource | None:
         return FeedSource(self.name, self.rss_url) if self.enabled and self.rss_url else None
@@ -184,7 +187,14 @@ def load_sources(path: str | Path) -> list[PublisherSource]:
         listing = record.get("listing_urls", ())
         if not isinstance(listing, (list, tuple)) or not all(isinstance(url, str) for url in listing):
             raise ValueError("Source listing_urls must be a list of URL strings")
-        record = {**record, "listing_urls": tuple(listing)}
+        title_terms = record.get("title_keywords", ())
+        if not isinstance(title_terms, (list, tuple)) or not all(isinstance(term, str) and term.strip() for term in title_terms):
+            raise ValueError("Source title_keywords must be a list of nonempty strings")
+        from .pir import compile_term
+
+        for term in title_terms:
+            compile_term(term)  # raises ValueError naming the bad term
+        record = {**record, "listing_urls": tuple(listing), "title_keywords": tuple(title_terms)}
         try:
             source = PublisherSource(**record)
         except TypeError as exc:
