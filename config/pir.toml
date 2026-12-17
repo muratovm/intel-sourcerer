@@ -29,8 +29,8 @@ boost = ["system card", "preparedness", "frontier", "uplift"]
 exclude = ["devday", "named a leader", "now available in"]
 
 [pir.require]
-lab = ["frontier model*", "frontier ai", "ai model*", "language model*", "llm*", "gpt-*", "claude", "gemini", "openai", "anthropic", "deepmind", "deepseek", "glm-*", "qwen", "grok", "metr"]
-progress = ["capabilit*", "system card", "evaluation*", "evals", "uplift", "benchmark*", "safeguard*", "preparedness", "misuse", "distillation", "red team*", "vulnerability discovery", "research task*"]
+lab = ["frontier model*", "frontier ai", "ai model*", "language model*", "llm*", "gpt-*", "claude", "gemini", "openai", "anthropic", "deepmind", "deepseek", "glm-*", "qwen", "grok", "metr", "gemma", "genie", "veo", "sora", "nano banana"]
+progress = ["capabilit*", "system card", "evaluation*", "evals", "uplift", "benchmark*", "safeguard*", "preparedness", "misuse", "distillation", "red team*", "vulnerability discovery", "research task*", "introducing", "now available", "rolling out", "launch*", "model card*"]
 
 [[pir]]
 id = "PIR-2"
