@@ -6,23 +6,23 @@ A local cybersecurity reading workspace for collecting research articles, buildi
 
 ## A look around
 
-Every screenshot uses a made-up demo library: the articles, publishers, and indicators are invented.
+Every screenshot uses a made-up demo library: the articles, publishers, and indicators are invented. Rebuild them with `uv run --with playwright python scripts/readme_screenshots.py`.
 
 **Home:** pick up your session, find new articles, and sort what's new with Keep or Skip.
 
 ![Home page with the current session, kept articles, and a triage list](docs/screenshots/home.png)
 
-**Queue builder:** filter saved articles and drag them into your queue.
-
-![Queue builder with saved articles on the left and a reading queue on the right](docs/screenshots/queue-builder.png)
-
 **Indicators:** CVEs, MITRE IDs with their names, file hashes, and file names pulled from the article, ready to copy.
 
 ![IOCs panel listing a CVE, MITRE techniques, hashes, and file names beside the article](docs/screenshots/iocs.png)
 
-**Library:** search everything you've saved, with notes and highlights beside each article.
+**Library:** search everything you've saved and build your reading queue. Chips mark which priority intelligence requirement (PIR) an article answers, and the preview shows the match beside your notes and highlights.
 
-![Library with an article list and a preview of notes and highlights](docs/screenshots/library.png)
+![Library with the reading queue, PIR chips on article rows, and a preview showing a PIR match, topics, and notes](docs/screenshots/library.png)
+
+**Filter by PIR**, source, topic, timeframe, or type. Long menus take typing to narrow them.
+
+![Library filter menu open on PIRs, with article counts per PIR](docs/screenshots/library-pir-filter.png)
 
 **Stats:** your reading year as a heatmap, with pace from timed sessions. They sit on your Account page, or at `/stats` when running without accounts.
 
@@ -35,8 +35,9 @@ Every screenshot uses a made-up demo library: the articles, publishers, and indi
 **On a phone:** separate Read and Notes tabs, and the app can be installed for offline reading.
 
 <p>
-  <img src="docs/screenshots/phone-read.png" width="280" alt="The reader's Read tab on a phone" />
-  <img src="docs/screenshots/phone-notes.png" width="280" alt="The reader's Notes tab on a phone" />
+  <img src="docs/screenshots/phone-read.png" width="260" alt="The reader's Read tab on a phone" />
+  <img src="docs/screenshots/phone-notes.png" width="260" alt="The reader's Notes tab on a phone" />
+  <img src="docs/screenshots/phone-library.png" width="260" alt="A Library preview on a phone, with close on the left, Read on the right, and the article's PIR match" />
 </p>
 
 ## Run locally
@@ -125,6 +126,19 @@ uv run intel-sourcerer
 # Import relevant articles from enabled sources
 uv run intel-sourcerer-import --since 2026-09-01
 ```
+
+### Priority intelligence requirements
+
+[`config/pir.toml`](config/pir.toml) holds PIRs: the questions your reading should answer. An article matches a PIR when its title or feed summary contains a term from every group under `[pir.require]`. Terms are whole words by default, `x*` matches a prefix, and `re:` takes a regex for name families like `re:ta\d{3,4}`. Matches show as chips in the Library, with the matched terms as the reason. The file reloads when it changes.
+
+```sh
+# Which saved articles match each PIR, plus near misses for tuning terms (read-only)
+uv run intel-sourcerer-pir --near
+```
+
+A source can also keep posts the global keywords miss: `title_keywords` in its `[[sources]]` entry keeps a post when one of those terms is in its title. Broad feeds such as AI lab news use it for security and model-launch posts.
+
+For a daily refresh, `uv run intel-sourcerer-import --days 14 --summary` imports the last 14 days and prints one line per run.
 
 Cybersecurity relevance and article-type labels use keyword rules, not AI classification. They can miss articles or assign broad labels. Manual links bypass relevance filtering. If a manual page has no publication date, its import date is used. Adding an already saved manual URL preserves its existing copy.
 
